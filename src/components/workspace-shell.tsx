@@ -6,6 +6,7 @@ import {
   Building2,
   CalendarDays,
   Compass,
+  FileText,
   Hotel,
   LayoutDashboard,
   LogOut,
@@ -38,7 +39,7 @@ const roleLabels: Record<string, { ar: string; en: string }> = {
 
 type NavItem = {
   href: string;
-  key: "dashboard" | "customers" | "suppliers" | "reservations" | "finance" | "settings";
+  key: "dashboard" | "customers" | "suppliers" | "reservations" | "bookingFiles" | "finance" | "settings";
   icon: typeof LayoutDashboard;
 };
 
@@ -80,7 +81,10 @@ export function WorkspaceShell({
           ? [{ href: "/suppliers", key: "suppliers" as const, icon: Hotel }]
           : []),
         ...(hasPermission(role, "reservations:read")
-          ? [{ href: "/reservations", key: "reservations" as const, icon: CalendarDays }]
+          ? [
+              { href: "/reservations", key: "reservations" as const, icon: CalendarDays },
+              { href: "/booking-files", key: "bookingFiles" as const, icon: FileText }
+            ]
           : []),
       ],
     },
