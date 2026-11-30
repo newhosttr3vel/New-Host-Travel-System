@@ -3,7 +3,7 @@
  * Date-only values are interpreted in UTC to avoid local DST shifts.
  */
 export function hotelNightDates(startDate: string, endDate: string): string[] {
-  const datePattern = /^\\d{4}-\\d{2}-\\d{2}$/;
+  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
   if (!datePattern.test(startDate) || !datePattern.test(endDate)) return [];
 
   const start = new Date(startDate + "T00:00:00.000Z");
