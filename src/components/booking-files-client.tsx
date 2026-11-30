@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
-import { ChevronLeft, ChevronRight, FileText, RefreshCw, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, FileText, Plus, RefreshCw, Search } from "lucide-react";
+import { BookingFileCreateForm } from "@/components/booking-file-create-form";
 import type { Locale } from "@/lib/messages";
 
 type BookingFileRow = {
@@ -167,7 +168,7 @@ function DocumentGroup({ title, documents, locale }: { title: string; documents:
   );
 }
 
-export function BookingFilesClient({ locale, canReadFinancials }: { locale: Locale; canReadFinancials: boolean }) {
+export function BookingFilesClient({ locale, canReadFinancials, canReadCosts, canWrite }: { locale: Locale; canReadFinancials: boolean; canReadCosts: boolean; canWrite: boolean }) {
   const ar = locale === "ar";
   const [items, setItems] = useState<BookingFileRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -182,6 +183,8 @@ export function BookingFilesClient({ locale, canReadFinancials }: { locale: Loca
   const [summary, setSummary] = useState<FinancialSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState("");
+  const [showCreate, setShowCreate] = useState(false);
+  const [successMessage, setSuccessMessage] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -241,14 +244,35 @@ export function BookingFilesClient({ locale, canReadFinancials }: { locale: Loca
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setSuccessMessage("");
     setPage(1);
     setAppliedSearch(searchText.trim());
     setSelectedFileId(null);
     setSummary(null);
   }
 
+  function handleCreated() {
+    setShowCreate(false);
+    setSuccessMessage(ar ? "تم إنشاء ملف الحجز بنجاح." : "Booking file created successfully.");
+    setPage(1);
+    setSearchText("");
+    setAppliedSearch("");
+    setSelectedFileId(null);
+    setSummary(null);
+    setRefreshKey((value) => value + 1);
+  }
+
   return (
     <div style={{ display: "grid", gap: 18 }}>
+      {successMessage ? <div className="alert" role="status">{successMessage}</div> : null}
+      {showCreate ? (
+        <BookingFileCreateForm
+          locale={locale}
+          canReadCosts={canReadCosts}
+          onCancel={() => setShowCreate(false)}
+          onCreated={handleCreated}
+        />
+      ) : null}
       <section className="section-card">
         <div style={{ padding: 16, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
           <form onSubmit={submitSearch} style={{ display: "flex", gap: 8, flex: "1 1 300px", maxWidth: 560 }}>
@@ -261,7 +285,8 @@ export function BookingFilesClient({ locale, canReadFinancials }: { locale: Loca
             />
             <button className="btn btn-secondary" type="submit"><Search size={15} />{ar ? "بحث" : "Search"}</button>
           </form>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            {canWrite ? <button className="btn btn-primary" type="button" onClick={() => { setSuccessMessage(""); setShowCreate((value) => !value); }} disabled={loading}><Plus size={15} />{ar ? "إنشاء ملف" : "Create file"}</button> : null}
             <span className="customer-secondary">{ar ? "إجمالي الملفات" : "Booking files"}: {total}</span>
             <button className="small-btn" type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={loading}>
               <RefreshCw size={13} />{ar ? "تحديث" : "Refresh"}
