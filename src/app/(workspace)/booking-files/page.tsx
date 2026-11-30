@@ -11,6 +11,7 @@ export default async function BookingFilesPage() {
   const role = membership?.role ?? "READ_ONLY";
   const canReadBookings = hasPermission(role, "reservations:read");
   const canReadFinancials = hasPermission(role, "finance:read");
+  const canWriteBookings = hasPermission(role, "reservations:write");
 
   return (
     <>
@@ -26,7 +27,7 @@ export default async function BookingFilesPage() {
       </div>
       {!canReadBookings
         ? <div className="alert" role="alert">{locale === "ar" ? "ليست لديك صلاحية عرض ملفات الحجز." : "You do not have permission to view booking files."}</div>
-        : <BookingFilesClient locale={locale} canReadFinancials={canReadFinancials} />}
+        : <BookingFilesClient locale={locale} canReadFinancials={canReadFinancials} canReadCosts={canReadFinancials} canWrite={canWriteBookings} />}
     </>
   );
 }

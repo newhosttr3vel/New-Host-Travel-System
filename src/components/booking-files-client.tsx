@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { ChevronLeft, ChevronRight, FileText, RefreshCw, Search } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ChevronLeft, ChevronRight, FileText, Plus, RefreshCw, Search } from "lucide-react";
+import { BookingFileCreateForm } from "@/components/booking-file-create-form";
 import type { Locale } from "@/lib/messages";
 
 type BookingFileRow = {
@@ -167,7 +168,7 @@ function DocumentGroup({ title, documents, locale }: { title: string; documents:
   );
 }
 
-export function BookingFilesClient({ locale, canReadFinancials }: { locale: Locale; canReadFinancials: boolean }) {
+export function BookingFilesClient({ locale, canReadFinancials, canReadCosts, canWrite }: { locale: Locale; canReadFinancials: boolean; canReadCosts: boolean; canWrite: boolean }) {
   const ar = locale === "ar";
   const [items, setItems] = useState<BookingFileRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -182,6 +183,9 @@ export function BookingFilesClient({ locale, canReadFinancials }: { locale: Loca
   const [summary, setSummary] = useState<FinancialSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState("");
+  const summaryRequestId = useRef(0);
+  const [showCreate, setShowCreate] = useState(false);
+  const [successMessage, setSuccessMessage] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -211,14 +215,21 @@ export function BookingFilesClient({ locale, canReadFinancials }: { locale: Loca
     return () => { active = false; };
   }, [page, appliedSearch, refreshKey, ar]);
 
+  function closeFinancialSummary() {
+    summaryRequestId.current += 1;
+    setSelectedFileId(null);
+    setSummary(null);
+    setSummaryError("");
+    setSummaryLoading(false);
+  }
+
   async function openFinancialSummary(file: BookingFileRow) {
     if (!canReadFinancials) return;
     if (selectedFileId === file.id) {
-      setSelectedFileId(null);
-      setSummary(null);
-      setSummaryError("");
+      closeFinancialSummary();
       return;
     }
+    const requestId = ++summaryRequestId.current;
     setSelectedFileId(file.id);
     setSummary(null);
     setSummaryError("");
@@ -229,26 +240,48 @@ export function BookingFilesClient({ locale, canReadFinancials }: { locale: Loca
       if (!response.ok || !payload.item) {
         throw new Error(response.status === 403 ? "FORBIDDEN" : payload.error ?? "SUMMARY_FAILED");
       }
-      setSummary(payload.item);
+      if (requestId === summaryRequestId.current) setSummary(payload.item);
     } catch {
-      setSummaryError(ar
-        ? "تعذر تحميل الملخص المالي أو لا تملك صلاحية عرضه."
-        : "The financial summary could not be loaded or you do not have permission to view it.");
+      if (requestId === summaryRequestId.current) {
+        setSummaryError(ar
+          ? "تعذر تحميل الملخص المالي أو لا تملك صلاحية عرضه."
+          : "The financial summary could not be loaded or you do not have permission to view it.");
+      }
     } finally {
-      setSummaryLoading(false);
+      if (requestId === summaryRequestId.current) setSummaryLoading(false);
     }
   }
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setSuccessMessage("");
     setPage(1);
     setAppliedSearch(searchText.trim());
+    closeFinancialSummary();
+  }
+
+  function handleCreated() {
+    setShowCreate(false);
+    setSuccessMessage(ar ? "تم إنشاء ملف الحجز بنجاح." : "Booking file created successfully.");
+    setPage(1);
+    setSearchText("");
+    setAppliedSearch("");
     setSelectedFileId(null);
     setSummary(null);
+    setRefreshKey((value) => value + 1);
   }
 
   return (
     <div style={{ display: "grid", gap: 18 }}>
+      {successMessage ? <div className="alert" role="status">{successMessage}</div> : null}
+      {showCreate ? (
+        <BookingFileCreateForm
+          locale={locale}
+          canReadCosts={canReadCosts}
+          onCancel={() => setShowCreate(false)}
+          onCreated={handleCreated}
+        />
+      ) : null}
       <section className="section-card">
         <div style={{ padding: 16, display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
           <form onSubmit={submitSearch} style={{ display: "flex", gap: 8, flex: "1 1 300px", maxWidth: 560 }}>
@@ -261,7 +294,8 @@ export function BookingFilesClient({ locale, canReadFinancials }: { locale: Loca
             />
             <button className="btn btn-secondary" type="submit"><Search size={15} />{ar ? "بحث" : "Search"}</button>
           </form>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            {canWrite ? <button className="btn btn-primary" type="button" onClick={() => { setSuccessMessage(""); setShowCreate((value) => !value); }} disabled={loading || showCreate}><Plus size={15} />{ar ? "إنشاء ملف" : "Create file"}</button> : null}
             <span className="customer-secondary">{ar ? "إجمالي الملفات" : "Booking files"}: {total}</span>
             <button className="small-btn" type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={loading}>
               <RefreshCw size={13} />{ar ? "تحديث" : "Refresh"}
@@ -333,7 +367,7 @@ export function BookingFilesClient({ locale, canReadFinancials }: { locale: Loca
                   <h2 style={{ margin: 0, fontSize: 20 }}>{summary.bookingFile.reference}</h2>
                   <div className="customer-secondary">{summary.bookingFile.customer.companyName || summary.bookingFile.customer.name}</div>
                 </div>
-                <button className="small-btn" type="button" onClick={() => { setSelectedFileId(null); setSummary(null); }}>{ar ? "إغلاق" : "Close"}</button>
+                <button className="small-btn" type="button" onClick={closeFinancialSummary}>{ar ? "إغلاق" : "Close"}</button>
               </div>
 
               {summary.currencySummaries.length === 0 ? (
