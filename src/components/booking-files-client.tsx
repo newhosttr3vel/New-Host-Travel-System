@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ChevronLeft, ChevronRight, FileText, Plus, RefreshCw, Search } from "lucide-react";
 import { BookingFileCreateForm } from "@/components/booking-file-create-form";
 import type { Locale } from "@/lib/messages";
@@ -183,6 +183,7 @@ export function BookingFilesClient({ locale, canReadFinancials, canReadCosts, ca
   const [summary, setSummary] = useState<FinancialSummary | null>(null);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryError, setSummaryError] = useState("");
+  const summaryRequestId = useRef(0);
   const [showCreate, setShowCreate] = useState(false);
   const [successMessage, setSuccessMessage] = useState("");
 
@@ -214,14 +215,21 @@ export function BookingFilesClient({ locale, canReadFinancials, canReadCosts, ca
     return () => { active = false; };
   }, [page, appliedSearch, refreshKey, ar]);
 
+  function closeFinancialSummary() {
+    summaryRequestId.current += 1;
+    setSelectedFileId(null);
+    setSummary(null);
+    setSummaryError("");
+    setSummaryLoading(false);
+  }
+
   async function openFinancialSummary(file: BookingFileRow) {
     if (!canReadFinancials) return;
     if (selectedFileId === file.id) {
-      setSelectedFileId(null);
-      setSummary(null);
-      setSummaryError("");
+      closeFinancialSummary();
       return;
     }
+    const requestId = ++summaryRequestId.current;
     setSelectedFileId(file.id);
     setSummary(null);
     setSummaryError("");
@@ -232,13 +240,15 @@ export function BookingFilesClient({ locale, canReadFinancials, canReadCosts, ca
       if (!response.ok || !payload.item) {
         throw new Error(response.status === 403 ? "FORBIDDEN" : payload.error ?? "SUMMARY_FAILED");
       }
-      setSummary(payload.item);
+      if (requestId === summaryRequestId.current) setSummary(payload.item);
     } catch {
-      setSummaryError(ar
-        ? "تعذر تحميل الملخص المالي أو لا تملك صلاحية عرضه."
-        : "The financial summary could not be loaded or you do not have permission to view it.");
+      if (requestId === summaryRequestId.current) {
+        setSummaryError(ar
+          ? "تعذر تحميل الملخص المالي أو لا تملك صلاحية عرضه."
+          : "The financial summary could not be loaded or you do not have permission to view it.");
+      }
     } finally {
-      setSummaryLoading(false);
+      if (requestId === summaryRequestId.current) setSummaryLoading(false);
     }
   }
 
@@ -247,8 +257,7 @@ export function BookingFilesClient({ locale, canReadFinancials, canReadCosts, ca
     setSuccessMessage("");
     setPage(1);
     setAppliedSearch(searchText.trim());
-    setSelectedFileId(null);
-    setSummary(null);
+    closeFinancialSummary();
   }
 
   function handleCreated() {
@@ -286,7 +295,7 @@ export function BookingFilesClient({ locale, canReadFinancials, canReadCosts, ca
             <button className="btn btn-secondary" type="submit"><Search size={15} />{ar ? "بحث" : "Search"}</button>
           </form>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            {canWrite ? <button className="btn btn-primary" type="button" onClick={() => { setSuccessMessage(""); setShowCreate((value) => !value); }} disabled={loading}><Plus size={15} />{ar ? "إنشاء ملف" : "Create file"}</button> : null}
+            {canWrite ? <button className="btn btn-primary" type="button" onClick={() => { setSuccessMessage(""); setShowCreate((value) => !value); }} disabled={loading || showCreate}><Plus size={15} />{ar ? "إنشاء ملف" : "Create file"}</button> : null}
             <span className="customer-secondary">{ar ? "إجمالي الملفات" : "Booking files"}: {total}</span>
             <button className="small-btn" type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={loading}>
               <RefreshCw size={13} />{ar ? "تحديث" : "Refresh"}
@@ -358,7 +367,7 @@ export function BookingFilesClient({ locale, canReadFinancials, canReadCosts, ca
                   <h2 style={{ margin: 0, fontSize: 20 }}>{summary.bookingFile.reference}</h2>
                   <div className="customer-secondary">{summary.bookingFile.customer.companyName || summary.bookingFile.customer.name}</div>
                 </div>
-                <button className="small-btn" type="button" onClick={() => { setSelectedFileId(null); setSummary(null); }}>{ar ? "إغلاق" : "Close"}</button>
+                <button className="small-btn" type="button" onClick={closeFinancialSummary}>{ar ? "إغلاق" : "Close"}</button>
               </div>
 
               {summary.currencySummaries.length === 0 ? (
