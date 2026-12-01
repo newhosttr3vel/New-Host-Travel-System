@@ -27,3 +27,15 @@ test("hotel night dates enforce the 365-night service limit", () => {
   assert.equal(hotelNightDates("2026-01-01", "2027-01-01").length, 365);
   assert.deepEqual(hotelNightDates("2026-01-01", "2027-01-02"), []);
 });
+
+
+test("flight datetime-local values are serialized as explicit ISO timestamps", () => {
+  const value = "2026-12-01T10:30";
+  assert.equal(flightDateTimeToIso(value), new Date(value).toISOString());
+  assert.ok(flightDateTimeToIso(value)?.endsWith("Z"));
+});
+
+test("flight datetime conversion rejects empty and invalid values", () => {
+  assert.equal(flightDateTimeToIso(""), null);
+  assert.equal(flightDateTimeToIso("not-a-date"), null);
+});
