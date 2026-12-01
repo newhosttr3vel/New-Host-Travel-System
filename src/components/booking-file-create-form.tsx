@@ -18,7 +18,7 @@ type ServiceType = "HOTEL" | "FLIGHT" | "TRANSPORT" | "TOUR" | "OTHER";
 type CabinClass = "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
 type PassengerType = "ADULT" | "CHILD" | "INFANT";
 type TicketStatus = "PENDING" | "ISSUED" | "VOIDED";
-type FlightSegmentDraft = { key: string; carrierCode: string; flightNumber: string; originCode: string; destinationCode: string; departureAt: string; arrivalAt: string; cabinClass: CabinClass; baggageAllowance: string };
+type FlightSegmentDraft = { key: string; carrierCode: string; flightNumber: string; originCode: string; destinationCode: string; departureAt: string; departureUtcOffset: string; arrivalAt: string; arrivalUtcOffset: string; cabinClass: CabinClass; baggageAllowance: string };
 type FlightPassengerDraft = { key: string; fullName: string; passengerType: PassengerType; nationality: string; ticketNumber: string; ticketStatus: TicketStatus };
 type MealPlan = "RO" | "BB" | "HB" | "FB" | "AI" | "UAI" | "OTHER";
 
@@ -45,6 +45,7 @@ type ServiceDraft = {
   costMealRatePerPax: string;
   flightBookingReference: string;
   flightTicketingDeadline: string;
+  flightTicketingDeadlineUtcOffset: string;
   flightSegments: FlightSegmentDraft[];
   flightPassengers: FlightPassengerDraft[];
 };
@@ -57,7 +58,9 @@ function emptyFlightSegment(key: string): FlightSegmentDraft {
     originCode: "",
     destinationCode: "",
     departureAt: "",
+    departureUtcOffset: "+02:00",
     arrivalAt: "",
+    arrivalUtcOffset: "+03:00",
     cabinClass: "ECONOMY",
     baggageAllowance: ""
   };
@@ -98,6 +101,7 @@ function emptyService(key: string): ServiceDraft {
     costMealRatePerPax: "0.00",
     flightBookingReference: "",
     flightTicketingDeadline: "",
+    flightTicketingDeadlineUtcOffset: "+02:00",
     flightSegments: [emptyFlightSegment("segment-" + key)],
     flightPassengers: [emptyFlightPassenger("passenger-" + key)]
   };
@@ -282,8 +286,8 @@ export function BookingFileCreateForm({
         }
         let previousArrival = Number.NEGATIVE_INFINITY;
         for (const segment of service.flightSegments) {
-          const departureAt = flightDateTimeToIso(segment.departureAt);
-          const arrivalAt = flightDateTimeToIso(segment.arrivalAt);
+          const departureAt = flightDateTimeToIso(segment.departureAt, segment.departureUtcOffset);
+          const arrivalAt = flightDateTimeToIso(segment.arrivalAt, segment.arrivalUtcOffset);
           if (
             !/^[A-Z0-9]{2,3}$/i.test(segment.carrierCode.trim()) ||
             !/^\d{1,4}[A-Z]?$/i.test(segment.flightNumber.trim()) ||
@@ -299,7 +303,7 @@ export function BookingFileCreateForm({
           }
           previousArrival = Date.parse(arrivalAt);
         }
-        if (service.flightTicketingDeadline && !flightDateTimeToIso(service.flightTicketingDeadline)) {
+        if (service.flightTicketingDeadline && !flightDateTimeToIso(service.flightTicketingDeadline, service.flightTicketingDeadlineUtcOffset)) {
           setError(ar ? "موعد إصدار التذكرة غير صحيح." : "The ticketing deadline is invalid.");
           return;
         }
@@ -351,8 +355,8 @@ export function BookingFileCreateForm({
           flightNumber: segment.flightNumber.trim().toUpperCase(),
           originCode: segment.originCode.trim().toUpperCase(),
           destinationCode: segment.destinationCode.trim().toUpperCase(),
-          departureAt: flightDateTimeToIso(segment.departureAt) ?? "",
-          arrivalAt: flightDateTimeToIso(segment.arrivalAt) ?? "",
+          departureAt: flightDateTimeToIso(segment.departureAt, segment.departureUtcOffset) ?? "",
+          arrivalAt: flightDateTimeToIso(segment.arrivalAt, segment.arrivalUtcOffset) ?? "",
           cabinClass: segment.cabinClass,
           baggageAllowance: segment.baggageAllowance.trim()
         }));
@@ -364,7 +368,7 @@ export function BookingFileCreateForm({
           endDate: lastArrival.slice(0, 10),
           flightDetails: {
             ...(service.flightBookingReference.trim() ? { bookingReference: service.flightBookingReference.trim().toUpperCase() } : {}),
-            ...(service.flightTicketingDeadline ? { ticketingDeadline: flightDateTimeToIso(service.flightTicketingDeadline) ?? undefined } : {}),
+            ...(service.flightTicketingDeadline ? { ticketingDeadline: flightDateTimeToIso(service.flightTicketingDeadline, service.flightTicketingDeadlineUtcOffset) ?? undefined } : {}),
             segments,
             passengers: service.flightPassengers.map((passenger) => ({
               fullName: passenger.fullName.trim(),
@@ -610,6 +614,10 @@ export function BookingFileCreateForm({
                       <span style={labelStyle}>{ar ? "آخر موعد لإصدار التذكرة" : "Ticketing deadline"}</span>
                       <input className="input" type="datetime-local" value={service.flightTicketingDeadline} onChange={(event) => updateService(service.key, { flightTicketingDeadline: event.target.value })} disabled={pending} />
                     </label>
+                    <label style={fieldStyle}>
+                      <span style={labelStyle}>{ar ? "فرق التوقيت للمهلة (UTC)" : "Deadline UTC offset"}</span>
+                      <input className="input" value={service.flightTicketingDeadlineUtcOffset} onChange={(event) => updateService(service.key, { flightTicketingDeadlineUtcOffset: event.target.value })} maxLength={6} pattern="[+-](0[0-9]|1[0-4]):[0-5][0-9]" placeholder="+02:00" disabled={pending} />
+                    </label>
                   </div>
 
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
@@ -644,12 +652,20 @@ export function BookingFileCreateForm({
                           <input className="input" value={segment.destinationCode} onChange={(event) => updateFlightSegment(service.key, segment.key, { destinationCode: event.target.value.toUpperCase() })} maxLength={3} required disabled={pending} />
                         </label>
                         <label style={fieldStyle}>
-                          <span style={labelStyle}>{ar ? "المغادرة" : "Departure"}</span>
+                          <span style={labelStyle}>{ar ? "المغادرة (التوقيت المحلي للمطار)" : "Departure (airport local time)"}</span>
                           <input className="input" type="datetime-local" value={segment.departureAt} onChange={(event) => updateFlightSegment(service.key, segment.key, { departureAt: event.target.value })} required disabled={pending} />
                         </label>
                         <label style={fieldStyle}>
-                          <span style={labelStyle}>{ar ? "الوصول" : "Arrival"}</span>
+                          <span style={labelStyle}>{ar ? "فرق توقيت المغادرة (UTC)" : "Departure UTC offset"}</span>
+                          <input className="input" value={segment.departureUtcOffset} onChange={(event) => updateFlightSegment(service.key, segment.key, { departureUtcOffset: event.target.value })} maxLength={6} pattern="[+-](0[0-9]|1[0-4]):[0-5][0-9]" placeholder="+02:00" required disabled={pending} />
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "الوصول (التوقيت المحلي للمطار)" : "Arrival (airport local time)"}</span>
                           <input className="input" type="datetime-local" value={segment.arrivalAt} onChange={(event) => updateFlightSegment(service.key, segment.key, { arrivalAt: event.target.value })} required disabled={pending} />
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "فرق توقيت الوصول (UTC)" : "Arrival UTC offset"}</span>
+                          <input className="input" value={segment.arrivalUtcOffset} onChange={(event) => updateFlightSegment(service.key, segment.key, { arrivalUtcOffset: event.target.value })} maxLength={6} pattern="[+-](0[0-9]|1[0-4]):[0-5][0-9]" placeholder="+03:00" required disabled={pending} />
                         </label>
                         <label style={fieldStyle}>
                           <span style={labelStyle}>{ar ? "درجة السفر" : "Cabin class"}</span>
@@ -715,7 +731,7 @@ export function BookingFileCreateForm({
                     </article>
                   ))}
                   <div className="customer-secondary">
-                    {ar ? "تُشتق تواريخ الخدمة من أول مغادرة وآخر وصول. يجب ترتيب القطاعات زمنيًا، وتُحفظ بيانات التذاكر كما أدخلتها." : "Service dates are derived from the first departure and final arrival. Segments must be chronological; ticket details are stored as entered."}
+                    {ar ? "تُشتق تواريخ الخدمة من أول مغادرة وآخر وصول. أدخل فرق توقيت كل مطار (مثل +02:00 للقاهرة و+03:00 لجدة) حتى يُرتب النظام القطاعات حسب التوقيت الفعلي." : "Service dates are derived from the first departure and final arrival. Enter each airport UTC offset (for example +02:00 Cairo and +03:00 Jeddah) so segments are ordered by their actual instants."}
                   </div>
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))", gap: 12 }}>
                     <label style={fieldStyle}>
