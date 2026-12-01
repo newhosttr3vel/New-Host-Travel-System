@@ -32,10 +32,25 @@ export function hotelNightDates(startDate: string, endDate: string): string[] {
  * explicit UTC offset for the flight API contract.
  */
 export function flightDateTimeToIso(value: string, utcOffset: string): string | null {
-  if (!value || !/^[+-](?:0[0-9]|1[0-4]):[0-5][0-9]$/.test(utcOffset)) return null;
+  if (!/^(?:[+-](?:0[0-9]|1[0-4]):[0-5][0-9])$/.test(utcOffset)) return null;
   const hours = Number(utcOffset.slice(1, 3));
   const minutes = Number(utcOffset.slice(4, 6));
   if (hours > 14 || (hours === 14 && minutes !== 0)) return null;
+
+  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(value);
+  if (!match) return null;
+  const [, datePart, hourPart, minutePart, secondPart = "0"] = match;
+  const calendarDate = new Date(datePart + "T00:00:00.000Z");
+  if (
+    !Number.isFinite(calendarDate.getTime()) ||
+    calendarDate.toISOString().slice(0, 10) !== datePart ||
+    Number(hourPart) > 23 ||
+    Number(minutePart) > 59 ||
+    Number(secondPart) > 59
+  ) {
+    return null;
+  }
+
   const date = new Date(value + utcOffset);
   return Number.isFinite(date.getTime()) ? date.toISOString() : null;
 }
