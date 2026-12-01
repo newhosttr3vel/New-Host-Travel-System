@@ -308,7 +308,8 @@ export function BookingFileCreateForm({
           service.flightPassengers.some((passenger) =>
             passenger.fullName.trim().length < 2 ||
             (passenger.nationality.trim() && !/^[A-Z]{2}$/i.test(passenger.nationality.trim())) ||
-            (passenger.ticketStatus === "ISSUED" && !/^[A-Z0-9-]{5,32}$/i.test(passenger.ticketNumber.trim()))
+            (passenger.ticketNumber.trim() && !/^[A-Z0-9-]{5,32}$/i.test(passenger.ticketNumber.trim())) ||
+            (passenger.ticketStatus === "ISSUED" && !passenger.ticketNumber.trim())
           ) ||
           new Set(ticketNumbers).size !== ticketNumbers.length
         ) {
