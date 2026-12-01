@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hotelNightDates } from "../src/lib/booking-file-form";
+import { flightDateTimeToIso, hotelNightDates } from "../src/lib/booking-file-form";
 
 test("hotel night dates include check-in and exclude check-out", () => {
   assert.deepEqual(
@@ -26,4 +26,19 @@ test("hotel night dates reject invalid or reversed date ranges", () => {
 test("hotel night dates enforce the 365-night service limit", () => {
   assert.equal(hotelNightDates("2026-01-01", "2027-01-01").length, 365);
   assert.deepEqual(hotelNightDates("2026-01-01", "2027-01-02"), []);
+});
+
+
+test("flight local departure and arrival times honor their separate airport UTC offsets", () => {
+  assert.equal(flightDateTimeToIso("2026-12-01T10:30", "+02:00"), "2026-12-01T08:30:00.000Z");
+  assert.equal(flightDateTimeToIso("2026-12-01T10:30", "+03:00"), "2026-12-01T07:30:00.000Z");
+});
+
+test("flight datetime conversion rejects empty, invalid and out-of-range UTC offsets", () => {
+  assert.equal(flightDateTimeToIso("", "+02:00"), null);
+  assert.equal(flightDateTimeToIso("not-a-date", "+02:00"), null);
+  assert.equal(flightDateTimeToIso("2026-12-01T10:30", "+14:30"), null);
+  assert.equal(flightDateTimeToIso("2026-12-01T10:30", "UTC"), null);
+  assert.equal(flightDateTimeToIso("2026-02-30T10:30", "+02:00"), null);
+  assert.equal(flightDateTimeToIso("2026-12-01T25:30", "+02:00"), null);
 });

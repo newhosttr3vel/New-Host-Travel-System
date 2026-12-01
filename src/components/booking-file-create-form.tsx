@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Plus, Save, Trash2, X } from "lucide-react";
 import type { Locale } from "@/lib/messages";
 import { fetchAllPages } from "@/lib/paginated-fetch";
-import { hotelNightDates } from "@/lib/booking-file-form";
+import { flightDateTimeToIso, hotelNightDates } from "@/lib/booking-file-form";
 
 type CustomerOption = {
   id: string;
@@ -14,7 +14,12 @@ type CustomerOption = {
 };
 type SupplierOption = { id: string; name: string; category: string };
 type HotelOption = { id: string; name: string; city: string | null; country: string | null };
-type ServiceType = "HOTEL" | "TRANSPORT" | "TOUR" | "OTHER";
+type ServiceType = "HOTEL" | "FLIGHT" | "TRANSPORT" | "TOUR" | "OTHER";
+type CabinClass = "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
+type PassengerType = "ADULT" | "CHILD" | "INFANT";
+type TicketStatus = "PENDING" | "ISSUED" | "VOIDED";
+type FlightSegmentDraft = { key: string; carrierCode: string; flightNumber: string; originCode: string; destinationCode: string; departureAt: string; departureUtcOffset: string; arrivalAt: string; arrivalUtcOffset: string; cabinClass: CabinClass; baggageAllowance: string };
+type FlightPassengerDraft = { key: string; fullName: string; passengerType: PassengerType; nationality: string; ticketNumber: string; ticketStatus: TicketStatus };
 type MealPlan = "RO" | "BB" | "HB" | "FB" | "AI" | "UAI" | "OTHER";
 
 type ServiceDraft = {
@@ -38,7 +43,39 @@ type ServiceDraft = {
   saleMealRatePerPax: string;
   costRoomRate: string;
   costMealRatePerPax: string;
+  flightBookingReference: string;
+  flightTicketingDeadline: string;
+  flightTicketingDeadlineUtcOffset: string;
+  flightSegments: FlightSegmentDraft[];
+  flightPassengers: FlightPassengerDraft[];
 };
+
+function emptyFlightSegment(key: string): FlightSegmentDraft {
+  return {
+    key,
+    carrierCode: "",
+    flightNumber: "",
+    originCode: "",
+    destinationCode: "",
+    departureAt: "",
+    departureUtcOffset: "+02:00",
+    arrivalAt: "",
+    arrivalUtcOffset: "+03:00",
+    cabinClass: "ECONOMY",
+    baggageAllowance: ""
+  };
+}
+
+function emptyFlightPassenger(key: string): FlightPassengerDraft {
+  return {
+    key,
+    fullName: "",
+    passengerType: "ADULT",
+    nationality: "",
+    ticketNumber: "",
+    ticketStatus: "PENDING"
+  };
+}
 
 function emptyService(key: string): ServiceDraft {
   return {
@@ -61,12 +98,18 @@ function emptyService(key: string): ServiceDraft {
     saleRoomRate: "0.00",
     saleMealRatePerPax: "0.00",
     costRoomRate: "0.00",
-    costMealRatePerPax: "0.00"
+    costMealRatePerPax: "0.00",
+    flightBookingReference: "",
+    flightTicketingDeadline: "",
+    flightTicketingDeadlineUtcOffset: "+02:00",
+    flightSegments: [emptyFlightSegment("segment-" + key)],
+    flightPassengers: [emptyFlightPassenger("passenger-" + key)]
   };
 }
 
 const serviceLabels: Record<ServiceType, { ar: string; en: string }> = {
   HOTEL: { ar: "فندق", en: "Hotel" },
+  FLIGHT: { ar: "طيران", en: "Flight" },
   TRANSPORT: { ar: "نقل ومواصلات", en: "Transport" },
   TOUR: { ar: "رحلة سياحية", en: "Tour" },
   OTHER: { ar: "خدمة أخرى", en: "Other service" }
@@ -78,7 +121,8 @@ function errorMessage(code: string, ar: boolean): string {
     SUPPLIER_NOT_FOUND: ["المورد المحدد غير موجود أو غير نشط.", "The selected supplier was not found or is inactive."],
     HOTEL_NOT_FOUND: ["الفندق المحدد غير موجود أو غير نشط.", "The selected hotel was not found or is inactive."],
     HOTEL_SUPPLIER_REQUIRED: ["اختر موردًا مصنفًا كمورد فنادق.", "Choose a supplier categorized as a hotel provider."],
-    CORPORATE_CLIENT_REQUIRED: ["خدمة الفندق تتطلب اختيار عميل شركة B2B.", "Hotel services require a corporate B2B customer."],
+    AIRLINE_SUPPLIER_REQUIRED: ["اختر شركة طيران من دليل الموردين.", "Choose an airline supplier from the supplier directory."],
+    CORPORATE_CLIENT_REQUIRED: ["خدمات الفندق والطيران تتطلب عميل شركة B2B.", "Hotel and flight services require a corporate B2B customer."],
     BRANCH_NOT_FOUND: ["لا يوجد فرع نشط متاح لإنشاء الملف.", "No active branch is available for this booking file."],
     BRANCH_NOT_ASSIGNED: ["ليس لديك صلاحية إنشاء ملف في هذا الفرع.", "You are not assigned to the selected branch."],
     IDEMPOTENCY_KEY_REUSED: ["تم استخدام مفتاح العملية بطلب مختلف. حدّث النموذج ثم أعد المحاولة.", "The request key was reused with different data. Change the form and try again."],
@@ -144,6 +188,76 @@ export function BookingFileCreateForm({
     setServices((current) => current.map((service) => service.key === key ? { ...service, ...patch } : service));
   }
 
+  function updateFlightSegment(serviceKey: string, segmentKey: string, patch: Partial<FlightSegmentDraft>) {
+    idempotencyKey.current = null;
+    setServices((current) => current.map((service) => {
+      if (service.key !== serviceKey) return service;
+      const flightSegments = service.flightSegments.map((segment) =>
+        segment.key === segmentKey ? { ...segment, ...patch } : segment
+      );
+      const firstSegment = flightSegments[0];
+      const lastSegment = flightSegments[flightSegments.length - 1];
+      const firstDeparture = firstSegment ? flightDateTimeToIso(firstSegment.departureAt, firstSegment.departureUtcOffset) : null;
+      const lastArrival = lastSegment ? flightDateTimeToIso(lastSegment.arrivalAt, lastSegment.arrivalUtcOffset) : null;
+      return {
+        ...service,
+        flightSegments,
+        startDate: firstDeparture?.slice(0, 10) ?? "",
+        endDate: lastArrival?.slice(0, 10) ?? ""
+      };
+    }));
+  }
+
+  function addFlightSegment(serviceKey: string) {
+    idempotencyKey.current = null;
+    setServices((current) => current.map((service) => service.key === serviceKey && service.flightSegments.length < 12
+      ? { ...service, flightSegments: [...service.flightSegments, emptyFlightSegment("segment-" + Date.now() + "-" + service.flightSegments.length)] }
+      : service
+    ));
+  }
+
+  function removeFlightSegment(serviceKey: string, segmentKey: string) {
+    idempotencyKey.current = null;
+    setServices((current) => current.map((service) => {
+      if (service.key !== serviceKey || service.flightSegments.length <= 1) return service;
+      const flightSegments = service.flightSegments.filter((segment) => segment.key !== segmentKey);
+      const firstSegment = flightSegments[0];
+      const lastSegment = flightSegments[flightSegments.length - 1];
+      const firstDeparture = firstSegment ? flightDateTimeToIso(firstSegment.departureAt, firstSegment.departureUtcOffset) : null;
+      const lastArrival = lastSegment ? flightDateTimeToIso(lastSegment.arrivalAt, lastSegment.arrivalUtcOffset) : null;
+      return {
+        ...service,
+        flightSegments,
+        startDate: firstDeparture?.slice(0, 10) ?? "",
+        endDate: lastArrival?.slice(0, 10) ?? ""
+      };
+    }));
+  }
+
+  function updateFlightPassenger(serviceKey: string, passengerKey: string, patch: Partial<FlightPassengerDraft>) {
+    idempotencyKey.current = null;
+    setServices((current) => current.map((service) => service.key === serviceKey
+      ? { ...service, flightPassengers: service.flightPassengers.map((passenger) => passenger.key === passengerKey ? { ...passenger, ...patch } : passenger) }
+      : service
+    ));
+  }
+
+  function addFlightPassenger(serviceKey: string) {
+    idempotencyKey.current = null;
+    setServices((current) => current.map((service) => service.key === serviceKey && service.flightPassengers.length < 20
+      ? { ...service, flightPassengers: [...service.flightPassengers, emptyFlightPassenger("passenger-" + Date.now() + "-" + service.flightPassengers.length)] }
+      : service
+    ));
+  }
+
+  function removeFlightPassenger(serviceKey: string, passengerKey: string) {
+    idempotencyKey.current = null;
+    setServices((current) => current.map((service) => service.key === serviceKey && service.flightPassengers.length > 1
+      ? { ...service, flightPassengers: service.flightPassengers.filter((passenger) => passenger.key !== passengerKey) }
+      : service
+    ));
+  }
+
   function addService() {
     if (services.length >= 20) return;
     idempotencyKey.current = null;
@@ -170,6 +284,48 @@ export function BookingFileCreateForm({
       if (service.startDate && service.endDate && service.endDate < service.startDate) {
         setError(ar ? "تاريخ النهاية لا يمكن أن يسبق تاريخ البداية." : "The end date cannot be earlier than the start date.");
         return;
+      }
+      if (service.serviceType === "FLIGHT") {
+        if (!service.supplierId || service.flightSegments.length < 1 || service.flightPassengers.length < 1) {
+          setError(ar ? "أكمل شركة الطيران وقطاع رحلة واحدًا ومسافرًا واحدًا على الأقل." : "Select an airline and add at least one flight segment and passenger.");
+          return;
+        }
+        let previousArrival = Number.NEGATIVE_INFINITY;
+        for (const segment of service.flightSegments) {
+          const departureAt = flightDateTimeToIso(segment.departureAt, segment.departureUtcOffset);
+          const arrivalAt = flightDateTimeToIso(segment.arrivalAt, segment.arrivalUtcOffset);
+          if (
+            !/^[A-Z0-9]{2,3}$/i.test(segment.carrierCode.trim()) ||
+            !/^\d{1,4}[A-Z]?$/i.test(segment.flightNumber.trim()) ||
+            !/^[A-Z]{3}$/i.test(segment.originCode.trim()) ||
+            !/^[A-Z]{3}$/i.test(segment.destinationCode.trim()) ||
+            !departureAt ||
+            !arrivalAt ||
+            Date.parse(arrivalAt) <= Date.parse(departureAt) ||
+            Date.parse(departureAt) < previousArrival
+          ) {
+            setError(ar ? "راجع رموز شركة الطيران والمطارات ورقم الرحلة وترتيب مواعيد القطاعات." : "Check airline/airport codes, flight number and chronological segment times.");
+            return;
+          }
+          previousArrival = Date.parse(arrivalAt);
+        }
+        if (service.flightTicketingDeadline && !flightDateTimeToIso(service.flightTicketingDeadline, service.flightTicketingDeadlineUtcOffset)) {
+          setError(ar ? "موعد إصدار التذكرة غير صحيح." : "The ticketing deadline is invalid.");
+          return;
+        }
+        const ticketNumbers = service.flightPassengers.map((passenger) => passenger.ticketNumber.trim().toUpperCase()).filter(Boolean);
+        if (
+          service.flightPassengers.some((passenger) =>
+            passenger.fullName.trim().length < 2 ||
+            (passenger.nationality.trim() && !/^[A-Z]{2}$/i.test(passenger.nationality.trim())) ||
+            (passenger.ticketNumber.trim() && !/^[A-Z0-9-]{5,32}$/i.test(passenger.ticketNumber.trim())) ||
+            (passenger.ticketStatus === "ISSUED" && !passenger.ticketNumber.trim())
+          ) ||
+          new Set(ticketNumbers).size !== ticketNumbers.length
+        ) {
+          setError(ar ? "راجع أسماء المسافرين والجنسية وأرقام التذاكر؛ التذكرة الصادرة تحتاج رقمًا فريدًا." : "Check passenger names, nationality and ticket numbers; issued tickets require unique numbers.");
+          return;
+        }
       }
       if (service.serviceType === "HOTEL") {
         if (!service.supplierId || !service.hotelId || !service.guestName.trim() || !service.startDate || !service.endDate) {
@@ -198,6 +354,38 @@ export function BookingFileCreateForm({
         ...(canReadCosts ? { costAmount: service.serviceType === "HOTEL" ? "0.00" : service.costAmount } : {}),
         notes: service.notes.trim()
       };
+
+      if (service.serviceType === "FLIGHT") {
+        const segments = service.flightSegments.map((segment) => ({
+          carrierCode: segment.carrierCode.trim().toUpperCase(),
+          flightNumber: segment.flightNumber.trim().toUpperCase(),
+          originCode: segment.originCode.trim().toUpperCase(),
+          destinationCode: segment.destinationCode.trim().toUpperCase(),
+          departureAt: flightDateTimeToIso(segment.departureAt, segment.departureUtcOffset) ?? "",
+          arrivalAt: flightDateTimeToIso(segment.arrivalAt, segment.arrivalUtcOffset) ?? "",
+          cabinClass: segment.cabinClass,
+          baggageAllowance: segment.baggageAllowance.trim()
+        }));
+        const firstDeparture = segments[0]?.departureAt ?? "";
+        const lastArrival = segments[segments.length - 1]?.arrivalAt ?? "";
+        return {
+          ...common,
+          startDate: firstDeparture.slice(0, 10),
+          endDate: lastArrival.slice(0, 10),
+          flightDetails: {
+            ...(service.flightBookingReference.trim() ? { bookingReference: service.flightBookingReference.trim().toUpperCase() } : {}),
+            ...(service.flightTicketingDeadline ? { ticketingDeadline: flightDateTimeToIso(service.flightTicketingDeadline, service.flightTicketingDeadlineUtcOffset) ?? undefined } : {}),
+            segments,
+            passengers: service.flightPassengers.map((passenger) => ({
+              fullName: passenger.fullName.trim(),
+              passengerType: passenger.passengerType,
+              ...(passenger.nationality.trim() ? { nationality: passenger.nationality.trim().toUpperCase() } : {}),
+              ...(passenger.ticketNumber.trim() ? { ticketNumber: passenger.ticketNumber.trim().toUpperCase() } : {}),
+              ticketStatus: passenger.ticketStatus
+            }))
+          }
+        };
+      }
 
       if (service.serviceType !== "HOTEL") return common;
 
@@ -307,7 +495,9 @@ export function BookingFileCreateForm({
         {services.map((service, index) => {
           const supplierOptions = service.serviceType === "HOTEL"
             ? suppliers.filter((supplier) => supplier.category === "HOTEL")
-            : service.serviceType === "TRANSPORT"
+            : service.serviceType === "FLIGHT"
+              ? suppliers.filter((supplier) => supplier.category === "AIRLINE")
+              : service.serviceType === "TRANSPORT"
               ? suppliers.filter((supplier) => supplier.category === "TRANSPORT")
               : service.serviceType === "TOUR"
                 ? suppliers.filter((supplier) => supplier.category === "TOUR_OPERATOR")
@@ -326,23 +516,25 @@ export function BookingFileCreateForm({
                 <label style={fieldStyle}>
                   <span style={labelStyle}>{ar ? "نوع الخدمة" : "Service type"}</span>
                   <select className="input" value={service.serviceType} onChange={(event) => updateService(service.key, { serviceType: event.target.value as ServiceType, supplierId: "" })} disabled={pending}>
-                    {(["HOTEL", "TRANSPORT", "TOUR", "OTHER"] as ServiceType[]).map((type) => <option key={type} value={type}>{serviceLabels[type][ar ? "ar" : "en"]}</option>)}
+                    {(["HOTEL", "FLIGHT", "TRANSPORT", "TOUR", "OTHER"] as ServiceType[]).map((type) => <option key={type} value={type}>{serviceLabels[type][ar ? "ar" : "en"]}</option>)}
                   </select>
                 </label>
                 <label style={fieldStyle}>
                   <span style={labelStyle}>{ar ? "المورد" : "Supplier"}</span>
-                  <select className="input" value={service.supplierId} onChange={(event) => updateService(service.key, { supplierId: event.target.value })} disabled={optionsLoading || pending} required={service.serviceType === "HOTEL"}>
-                    <option value="">{ar ? (service.serviceType === "HOTEL" ? "اختر مورد الفندق" : "بدون مورد") : (service.serviceType === "HOTEL" ? "Select hotel supplier" : "No supplier")}</option>
+                  <select className="input" value={service.supplierId} onChange={(event) => updateService(service.key, { supplierId: event.target.value })} disabled={optionsLoading || pending} required={service.serviceType === "HOTEL" || service.serviceType === "FLIGHT"}>
+                    <option value="">{ar
+                      ? (service.serviceType === "HOTEL" ? "اختر مورد الفندق" : service.serviceType === "FLIGHT" ? "اختر شركة الطيران" : "بدون مورد")
+                      : (service.serviceType === "HOTEL" ? "Select hotel supplier" : service.serviceType === "FLIGHT" ? "Select airline supplier" : "No supplier")}</option>
                     {supplierOptions.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
                   </select>
                 </label>
                 <label style={fieldStyle}>
-                  <span style={labelStyle}>{ar ? "تاريخ البداية" : "Start date"}</span>
-                  <input className="input" style={inputStyle} type="date" value={service.startDate} onChange={(event) => updateService(service.key, { startDate: event.target.value })} required={service.serviceType === "HOTEL"} disabled={pending} />
+                  <span style={labelStyle}>{ar ? (service.serviceType === "FLIGHT" ? "تاريخ البداية (UTC)" : "تاريخ البداية") : (service.serviceType === "FLIGHT" ? "Start date (UTC)" : "Start date")}</span>
+                  <input className="input" style={inputStyle} type="date" value={service.startDate} onChange={(event) => updateService(service.key, { startDate: event.target.value })} required={service.serviceType === "HOTEL"} readOnly={service.serviceType === "FLIGHT"} disabled={pending} />
                 </label>
                 <label style={fieldStyle}>
-                  <span style={labelStyle}>{ar ? (service.serviceType === "HOTEL" ? "تاريخ المغادرة" : "تاريخ النهاية") : (service.serviceType === "HOTEL" ? "Check-out" : "End date")}</span>
-                  <input className="input" style={inputStyle} type="date" value={service.endDate} onChange={(event) => updateService(service.key, { endDate: event.target.value })} required={service.serviceType === "HOTEL"} min={service.startDate || undefined} disabled={pending} />
+                  <span style={labelStyle}>{ar ? (service.serviceType === "HOTEL" ? "تاريخ المغادرة" : service.serviceType === "FLIGHT" ? "تاريخ النهاية (UTC)" : "تاريخ النهاية") : (service.serviceType === "HOTEL" ? "Check-out" : service.serviceType === "FLIGHT" ? "End date (UTC)" : "End date")}</span>
+                  <input className="input" style={inputStyle} type="date" value={service.endDate} onChange={(event) => updateService(service.key, { endDate: event.target.value })} required={service.serviceType === "HOTEL"} min={service.startDate || undefined} readOnly={service.serviceType === "FLIGHT"} disabled={pending} />
                 </label>
                 <label style={fieldStyle}>
                   <span style={labelStyle}>{ar ? "العملة" : "Currency"}</span>
@@ -416,6 +608,150 @@ export function BookingFileCreateForm({
                       : (ar ? "أدخل تاريخي الوصول والمغادرة لاحتساب الليالي." : "Enter check-in and check-out to calculate nights.")}
                   </div>
                 </div>
+              ) : service.serviceType === "FLIGHT" ? (
+                <div style={{ borderTop: "1px solid var(--line)", paddingTop: 13, display: "grid", gap: 14 }}>
+                  <h4 style={{ margin: 0, fontSize: 14 }}>{ar ? "بيانات الحجز الجوي" : "Flight booking details"}</h4>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))", gap: 12 }}>
+                    <label style={fieldStyle}>
+                      <span style={labelStyle}>{ar ? "مرجع الحجز (PNR)" : "Booking reference (PNR)"}</span>
+                      <input className="input" value={service.flightBookingReference} onChange={(event) => updateService(service.key, { flightBookingReference: event.target.value.toUpperCase() })} maxLength={12} disabled={pending} />
+                    </label>
+                    <label style={fieldStyle}>
+                      <span style={labelStyle}>{ar ? "آخر موعد لإصدار التذكرة" : "Ticketing deadline"}</span>
+                      <input className="input" type="datetime-local" value={service.flightTicketingDeadline} onChange={(event) => updateService(service.key, { flightTicketingDeadline: event.target.value })} disabled={pending} />
+                    </label>
+                    <label style={fieldStyle}>
+                      <span style={labelStyle}>{ar ? "فرق التوقيت للمهلة (UTC)" : "Deadline UTC offset"}</span>
+                      <input className="input" value={service.flightTicketingDeadlineUtcOffset} onChange={(event) => updateService(service.key, { flightTicketingDeadlineUtcOffset: event.target.value })} maxLength={6} pattern="[+-](0[0-9]|1[0-4]):[0-5][0-9]" placeholder="+02:00" disabled={pending} />
+                    </label>
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                    <h5 style={{ margin: 0, fontSize: 13 }}>{ar ? "قطاعات الرحلة" : "Flight segments"}</h5>
+                    <button className="small-btn" type="button" onClick={() => addFlightSegment(service.key)} disabled={pending || service.flightSegments.length >= 12}>
+                      <Plus size={14} />{ar ? "إضافة قطاع" : "Add segment"}
+                    </button>
+                  </div>
+                  {service.flightSegments.map((segment, segmentIndex) => (
+                    <article key={segment.key} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 12, display: "grid", gap: 10 }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                        <strong style={{ fontSize: 13 }}>{ar ? "القطاع " + (segmentIndex + 1) : "Segment " + (segmentIndex + 1)}</strong>
+                        <button className="small-btn" type="button" onClick={() => removeFlightSegment(service.key, segment.key)} disabled={pending || service.flightSegments.length <= 1}>
+                          <Trash2 size={13} />{ar ? "حذف" : "Remove"}
+                        </button>
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "رمز الناقل" : "Carrier code"}</span>
+                          <input className="input" value={segment.carrierCode} onChange={(event) => updateFlightSegment(service.key, segment.key, { carrierCode: event.target.value.toUpperCase() })} maxLength={3} required disabled={pending} />
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "رقم الرحلة" : "Flight number"}</span>
+                          <input className="input" value={segment.flightNumber} onChange={(event) => updateFlightSegment(service.key, segment.key, { flightNumber: event.target.value.toUpperCase() })} maxLength={5} required disabled={pending} />
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "مطار المغادرة (IATA)" : "Origin airport (IATA)"}</span>
+                          <input className="input" value={segment.originCode} onChange={(event) => updateFlightSegment(service.key, segment.key, { originCode: event.target.value.toUpperCase() })} maxLength={3} required disabled={pending} />
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "مطار الوصول (IATA)" : "Destination airport (IATA)"}</span>
+                          <input className="input" value={segment.destinationCode} onChange={(event) => updateFlightSegment(service.key, segment.key, { destinationCode: event.target.value.toUpperCase() })} maxLength={3} required disabled={pending} />
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "المغادرة (التوقيت المحلي للمطار)" : "Departure (airport local time)"}</span>
+                          <input className="input" type="datetime-local" value={segment.departureAt} onChange={(event) => updateFlightSegment(service.key, segment.key, { departureAt: event.target.value })} required disabled={pending} />
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "فرق توقيت المغادرة (UTC)" : "Departure UTC offset"}</span>
+                          <input className="input" value={segment.departureUtcOffset} onChange={(event) => updateFlightSegment(service.key, segment.key, { departureUtcOffset: event.target.value })} maxLength={6} pattern="[+-](0[0-9]|1[0-4]):[0-5][0-9]" placeholder="+02:00" required disabled={pending} />
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "الوصول (التوقيت المحلي للمطار)" : "Arrival (airport local time)"}</span>
+                          <input className="input" type="datetime-local" value={segment.arrivalAt} onChange={(event) => updateFlightSegment(service.key, segment.key, { arrivalAt: event.target.value })} required disabled={pending} />
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "فرق توقيت الوصول (UTC)" : "Arrival UTC offset"}</span>
+                          <input className="input" value={segment.arrivalUtcOffset} onChange={(event) => updateFlightSegment(service.key, segment.key, { arrivalUtcOffset: event.target.value })} maxLength={6} pattern="[+-](0[0-9]|1[0-4]):[0-5][0-9]" placeholder="+03:00" required disabled={pending} />
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "درجة السفر" : "Cabin class"}</span>
+                          <select className="input" value={segment.cabinClass} onChange={(event) => updateFlightSegment(service.key, segment.key, { cabinClass: event.target.value as CabinClass })} disabled={pending}>
+                            <option value="ECONOMY">{ar ? "اقتصادي" : "Economy"}</option>
+                            <option value="PREMIUM_ECONOMY">{ar ? "اقتصادي مميز" : "Premium economy"}</option>
+                            <option value="BUSINESS">{ar ? "رجال أعمال" : "Business"}</option>
+                            <option value="FIRST">{ar ? "الأولى" : "First"}</option>
+                          </select>
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "الأمتعة" : "Baggage allowance"}</span>
+                          <input className="input" value={segment.baggageAllowance} onChange={(event) => updateFlightSegment(service.key, segment.key, { baggageAllowance: event.target.value })} maxLength={80} disabled={pending} />
+                        </label>
+                      </div>
+                    </article>
+                  ))}
+
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                    <h5 style={{ margin: 0, fontSize: 13 }}>{ar ? "المسافرون والتذاكر" : "Passengers and tickets"}</h5>
+                    <button className="small-btn" type="button" onClick={() => addFlightPassenger(service.key)} disabled={pending || service.flightPassengers.length >= 20}>
+                      <Plus size={14} />{ar ? "إضافة مسافر" : "Add passenger"}
+                    </button>
+                  </div>
+                  {service.flightPassengers.map((passenger, passengerIndex) => (
+                    <article key={passenger.key} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 12, display: "grid", gap: 10 }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                        <strong style={{ fontSize: 13 }}>{ar ? "المسافر " + (passengerIndex + 1) : "Passenger " + (passengerIndex + 1)}</strong>
+                        <button className="small-btn" type="button" onClick={() => removeFlightPassenger(service.key, passenger.key)} disabled={pending || service.flightPassengers.length <= 1}>
+                          <Trash2 size={13} />{ar ? "حذف" : "Remove"}
+                        </button>
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10 }}>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "الاسم كما في التذكرة" : "Name as on ticket"}</span>
+                          <input className="input" value={passenger.fullName} onChange={(event) => updateFlightPassenger(service.key, passenger.key, { fullName: event.target.value })} minLength={2} maxLength={160} required disabled={pending} />
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "نوع المسافر" : "Passenger type"}</span>
+                          <select className="input" value={passenger.passengerType} onChange={(event) => updateFlightPassenger(service.key, passenger.key, { passengerType: event.target.value as PassengerType })} disabled={pending}>
+                            <option value="ADULT">{ar ? "بالغ" : "Adult"}</option>
+                            <option value="CHILD">{ar ? "طفل" : "Child"}</option>
+                            <option value="INFANT">{ar ? "رضيع" : "Infant"}</option>
+                          </select>
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "الجنسية (اختياري)" : "Nationality (optional)"}</span>
+                          <input className="input" value={passenger.nationality} onChange={(event) => updateFlightPassenger(service.key, passenger.key, { nationality: event.target.value.toUpperCase() })} maxLength={2} disabled={pending} />
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "حالة التذكرة" : "Ticket status"}</span>
+                          <select className="input" value={passenger.ticketStatus} onChange={(event) => updateFlightPassenger(service.key, passenger.key, { ticketStatus: event.target.value as TicketStatus })} disabled={pending}>
+                            <option value="PENDING">{ar ? "بانتظار الإصدار" : "Pending"}</option>
+                            <option value="ISSUED">{ar ? "صادرة" : "Issued"}</option>
+                            <option value="VOIDED">{ar ? "ملغاة" : "Voided"}</option>
+                          </select>
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "رقم التذكرة" : "Ticket number"}</span>
+                          <input className="input" value={passenger.ticketNumber} onChange={(event) => updateFlightPassenger(service.key, passenger.key, { ticketNumber: event.target.value.toUpperCase() })} maxLength={32} disabled={pending} />
+                        </label>
+                      </div>
+                    </article>
+                  ))}
+                  <div className="customer-secondary">
+                    {ar ? "تُشتق تواريخ الخدمة من أول مغادرة وآخر وصول. أدخل فرق توقيت كل مطار (مثل +02:00 للقاهرة و+03:00 لجدة) حتى يُرتب النظام القطاعات حسب التوقيت الفعلي." : "Service dates are derived from the first departure and final arrival. Enter each airport UTC offset (for example +02:00 Cairo and +03:00 Jeddah) so segments are ordered by their actual instants."}
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))", gap: 12 }}>
+                    <label style={fieldStyle}>
+                      <span style={labelStyle}>{ar ? "سعر البيع" : "Sale amount"}</span>
+                      <input className="input" inputMode="decimal" value={service.saleAmount} onChange={(event) => updateService(service.key, { saleAmount: event.target.value })} required disabled={pending} />
+                    </label>
+                    {canReadCosts ? (
+                      <label style={fieldStyle}>
+                        <span style={labelStyle}>{ar ? "تكلفة المورد" : "Supplier cost"}</span>
+                        <input className="input" inputMode="decimal" value={service.costAmount} onChange={(event) => updateService(service.key, { costAmount: event.target.value })} required disabled={pending} />
+                      </label>
+                    ) : null}
+                  </div>
+                </div>
               ) : (
                 <div style={{ borderTop: "1px solid var(--line)", paddingTop: 13, display: "grid", gap: 12 }}>
                   <h4 style={{ margin: 0, fontSize: 14 }}>{ar ? "بيانات الخدمة والتسعير" : "Service and pricing details"}</h4>
@@ -451,8 +787,8 @@ export function BookingFileCreateForm({
 
         <p className="customer-secondary" style={{ margin: 0 }}>
           {ar
-            ? "يدعم هذا النموذج حاليًا الفنادق والنقل والرحلات السياحية والخدمات الأخرى. واجهات إدخال تفاصيل الطيران والتأشيرات وبرامج العمرة والحج ستضاف بعد استكمال اختبار كل مسار متخصص."
-            : "This form currently supports hotels, transport, tours and other services. Dedicated flight, visa, Umrah and Hajj entry forms will follow after their specialized workflows are tested."}
+            ? "يدعم هذا النموذج الفنادق والطيران والنقل والرحلات السياحية والخدمات الأخرى. إدخال التأشيرات وبرامج العمرة والحج سيضاف بعد استكمال اختبار مساراتها المتخصصة."
+            : "This form supports hotels, flights, transport, tours and other services. Dedicated visa, Umrah and Hajj entry forms remain pending specialized workflow validation."}
         </p>
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: 14 }}>
