@@ -31,8 +31,11 @@ export function hotelNightDates(startDate: string, endDate: string): string[] {
  * Converts a browser-local datetime-local value to an ISO timestamp with an
  * explicit UTC offset for the flight API contract.
  */
-export function flightDateTimeToIso(value: string): string | null {
-  if (!value) return null;
-  const date = new Date(value);
+export function flightDateTimeToIso(value: string, utcOffset: string): string | null {
+  if (!value || !/^[+-](?:0[0-9]|1[0-4]):[0-5][0-9]$/.test(utcOffset)) return null;
+  const hours = Number(utcOffset.slice(1, 3));
+  const minutes = Number(utcOffset.slice(4, 6));
+  if (hours > 14 || (hours === 14 && minutes !== 0)) return null;
+  const date = new Date(value + utcOffset);
   return Number.isFinite(date.getTime()) ? date.toISOString() : null;
 }
