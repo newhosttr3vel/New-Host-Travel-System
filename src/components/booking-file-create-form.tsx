@@ -360,12 +360,12 @@ export function BookingFileCreateForm({
           cabinClass: segment.cabinClass,
           baggageAllowance: segment.baggageAllowance.trim()
         }));
-        const firstDeparture = segments[0]?.departureAt ?? "";
-        const lastArrival = segments[segments.length - 1]?.arrivalAt ?? "";
+        const firstDepartureLocal = service.flightSegments[0]?.departureAt ?? "";
+        const lastArrivalLocal = service.flightSegments[service.flightSegments.length - 1]?.arrivalAt ?? "";
         return {
           ...common,
-          startDate: firstDeparture.slice(0, 10),
-          endDate: lastArrival.slice(0, 10),
+          startDate: firstDepartureLocal.slice(0, 10),
+          endDate: lastArrivalLocal.slice(0, 10),
           flightDetails: {
             ...(service.flightBookingReference.trim() ? { bookingReference: service.flightBookingReference.trim().toUpperCase() } : {}),
             ...(service.flightTicketingDeadline ? { ticketingDeadline: flightDateTimeToIso(service.flightTicketingDeadline, service.flightTicketingDeadlineUtcOffset) ?? undefined } : {}),
