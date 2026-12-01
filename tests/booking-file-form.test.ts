@@ -39,4 +39,6 @@ test("flight datetime conversion rejects empty, invalid and out-of-range UTC off
   assert.equal(flightDateTimeToIso("not-a-date", "+02:00"), null);
   assert.equal(flightDateTimeToIso("2026-12-01T10:30", "+14:30"), null);
   assert.equal(flightDateTimeToIso("2026-12-01T10:30", "UTC"), null);
+  assert.equal(flightDateTimeToIso("2026-02-30T10:30", "+02:00"), null);
+  assert.equal(flightDateTimeToIso("2026-12-01T25:30", "+02:00"), null);
 });
