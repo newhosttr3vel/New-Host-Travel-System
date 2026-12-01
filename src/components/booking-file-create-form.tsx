@@ -195,13 +195,15 @@ export function BookingFileCreateForm({
       const flightSegments = service.flightSegments.map((segment) =>
         segment.key === segmentKey ? { ...segment, ...patch } : segment
       );
-      const firstDeparture = flightSegments[0]?.departureAt ?? "";
-      const lastArrival = flightSegments[flightSegments.length - 1]?.arrivalAt ?? "";
+      const firstSegment = flightSegments[0];
+      const lastSegment = flightSegments[flightSegments.length - 1];
+      const firstDeparture = firstSegment ? flightDateTimeToIso(firstSegment.departureAt, firstSegment.departureUtcOffset) : null;
+      const lastArrival = lastSegment ? flightDateTimeToIso(lastSegment.arrivalAt, lastSegment.arrivalUtcOffset) : null;
       return {
         ...service,
         flightSegments,
-        startDate: firstDeparture ? firstDeparture.slice(0, 10) : "",
-        endDate: lastArrival ? lastArrival.slice(0, 10) : ""
+        startDate: firstDeparture?.slice(0, 10) ?? "",
+        endDate: lastArrival?.slice(0, 10) ?? ""
       };
     }));
   }
@@ -219,11 +221,15 @@ export function BookingFileCreateForm({
     setServices((current) => current.map((service) => {
       if (service.key !== serviceKey || service.flightSegments.length <= 1) return service;
       const flightSegments = service.flightSegments.filter((segment) => segment.key !== segmentKey);
+      const firstSegment = flightSegments[0];
+      const lastSegment = flightSegments[flightSegments.length - 1];
+      const firstDeparture = firstSegment ? flightDateTimeToIso(firstSegment.departureAt, firstSegment.departureUtcOffset) : null;
+      const lastArrival = lastSegment ? flightDateTimeToIso(lastSegment.arrivalAt, lastSegment.arrivalUtcOffset) : null;
       return {
         ...service,
         flightSegments,
-        startDate: flightSegments[0]?.departureAt.slice(0, 10) ?? "",
-        endDate: flightSegments[flightSegments.length - 1]?.arrivalAt.slice(0, 10) ?? ""
+        startDate: firstDeparture?.slice(0, 10) ?? "",
+        endDate: lastArrival?.slice(0, 10) ?? ""
       };
     }));
   }
@@ -360,12 +366,12 @@ export function BookingFileCreateForm({
           cabinClass: segment.cabinClass,
           baggageAllowance: segment.baggageAllowance.trim()
         }));
-        const firstDepartureLocal = service.flightSegments[0]?.departureAt ?? "";
-        const lastArrivalLocal = service.flightSegments[service.flightSegments.length - 1]?.arrivalAt ?? "";
+        const firstDeparture = segments[0]?.departureAt ?? "";
+        const lastArrival = segments[segments.length - 1]?.arrivalAt ?? "";
         return {
           ...common,
-          startDate: firstDepartureLocal.slice(0, 10),
-          endDate: lastArrivalLocal.slice(0, 10),
+          startDate: firstDeparture.slice(0, 10),
+          endDate: lastArrival.slice(0, 10),
           flightDetails: {
             ...(service.flightBookingReference.trim() ? { bookingReference: service.flightBookingReference.trim().toUpperCase() } : {}),
             ...(service.flightTicketingDeadline ? { ticketingDeadline: flightDateTimeToIso(service.flightTicketingDeadline, service.flightTicketingDeadlineUtcOffset) ?? undefined } : {}),
@@ -523,11 +529,11 @@ export function BookingFileCreateForm({
                   </select>
                 </label>
                 <label style={fieldStyle}>
-                  <span style={labelStyle}>{ar ? "تاريخ البداية" : "Start date"}</span>
+                  <span style={labelStyle}>{ar ? (service.serviceType === "FLIGHT" ? "تاريخ البداية (UTC)" : "تاريخ البداية") : (service.serviceType === "FLIGHT" ? "Start date (UTC)" : "Start date")}</span>
                   <input className="input" style={inputStyle} type="date" value={service.startDate} onChange={(event) => updateService(service.key, { startDate: event.target.value })} required={service.serviceType === "HOTEL"} readOnly={service.serviceType === "FLIGHT"} disabled={pending} />
                 </label>
                 <label style={fieldStyle}>
-                  <span style={labelStyle}>{ar ? (service.serviceType === "HOTEL" ? "تاريخ المغادرة" : "تاريخ النهاية") : (service.serviceType === "HOTEL" ? "Check-out" : "End date")}</span>
+                  <span style={labelStyle}>{ar ? (service.serviceType === "HOTEL" ? "تاريخ المغادرة" : service.serviceType === "FLIGHT" ? "تاريخ النهاية (UTC)" : "تاريخ النهاية") : (service.serviceType === "HOTEL" ? "Check-out" : service.serviceType === "FLIGHT" ? "End date (UTC)" : "End date")}</span>
                   <input className="input" style={inputStyle} type="date" value={service.endDate} onChange={(event) => updateService(service.key, { endDate: event.target.value })} required={service.serviceType === "HOTEL"} min={service.startDate || undefined} readOnly={service.serviceType === "FLIGHT"} disabled={pending} />
                 </label>
                 <label style={fieldStyle}>
