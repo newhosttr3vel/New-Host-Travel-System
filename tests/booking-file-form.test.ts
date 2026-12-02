@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { flightDateTimeToIso, hotelNightDates } from "../src/lib/booking-file-form";
+import { buildVisaDetailsPayload, flightDateTimeToIso, hotelNightDates } from "../src/lib/booking-file-form";
 
 test("hotel night dates include check-in and exclude check-out", () => {
   assert.deepEqual(
@@ -41,4 +41,50 @@ test("flight datetime conversion rejects empty, invalid and out-of-range UTC off
   assert.equal(flightDateTimeToIso("2026-12-01T10:30", "UTC"), null);
   assert.equal(flightDateTimeToIso("2026-02-30T10:30", "+02:00"), null);
   assert.equal(flightDateTimeToIso("2026-12-01T25:30", "+02:00"), null);
+});
+
+
+test("visa payload normalizes country, visa type and applicant data without passport credentials", () => {
+  const payload = buildVisaDetailsPayload({
+    destinationCountryCode: "sa",
+    visaType: " umrah ",
+    entryType: "MULTIPLE",
+    applicationReference: " APP-123 ",
+    stayDurationDays: "30",
+    applicants: [
+      { fullName: "  SAMPLE PILGRIM  ", nationality: "eg", dateOfBirth: "1990-01-02" },
+      { fullName: "ANOTHER PILGRIM", nationality: "", dateOfBirth: "" }
+    ]
+  });
+
+  assert.deepEqual(payload, {
+    destinationCountryCode: "SA",
+    visaType: "UMRAH",
+    entryType: "MULTIPLE",
+    applicationReference: "APP-123",
+    stayDurationDays: 30,
+    applicants: [
+      { fullName: "SAMPLE PILGRIM", nationality: "EG", dateOfBirth: "1990-01-02" },
+      { fullName: "ANOTHER PILGRIM" }
+    ]
+  });
+});
+
+test("visa payload rejects invalid country codes, applicant data and stay durations", () => {
+  const base = {
+    destinationCountryCode: "SA",
+    visaType: "TOURISM",
+    entryType: "SINGLE" as const,
+    applicationReference: "",
+    stayDurationDays: "30",
+    applicants: [{ fullName: "SAMPLE PILGRIM", nationality: "EG", dateOfBirth: "1990-01-02" }]
+  };
+
+  assert.equal(buildVisaDetailsPayload({ ...base, destinationCountryCode: "SAU" }), null);
+  assert.equal(buildVisaDetailsPayload({ ...base, stayDurationDays: "0" }), null);
+  assert.equal(buildVisaDetailsPayload({ ...base, stayDurationDays: "366" }), null);
+  assert.equal(buildVisaDetailsPayload({ ...base, applicants: [] }), null);
+  assert.equal(buildVisaDetailsPayload({ ...base, applicants: [{ fullName: "A", nationality: "EG", dateOfBirth: "" }] }), null);
+  assert.equal(buildVisaDetailsPayload({ ...base, applicants: [{ fullName: "SAMPLE PILGRIM", nationality: "EGY", dateOfBirth: "" }] }), null);
+  assert.equal(buildVisaDetailsPayload({ ...base, applicants: [{ fullName: "SAMPLE PILGRIM", nationality: "EG", dateOfBirth: "2026-02-30" }] }), null);
 });

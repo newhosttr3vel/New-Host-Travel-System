@@ -21,7 +21,8 @@ The target product workflow is documented in [TRAVEL_ERP_BLUEPRINT.md](./TRAVEL_
 - [ ] Add quotation versions, approvals, expiry and conversion into a booking file.
 - [ ] Expand booking files to support multiple linked services, travellers, files, notes and event history.
 - [x] Add an initial permission-gated multi-service booking-file form for hotels, transport, tours and other services.
-- [x] Add structured flight entry with airline supplier, ordered segments, passenger/ticket manifest and per-airport UTC offsets; dedicated visa, Umrah and Hajj entry forms remain pending.
+- [x] Add structured flight entry with airline supplier, ordered segments, passenger/ticket manifest and per-airport UTC offsets.
+- [x] Add permission-gated visa draft capture with a visa-provider supplier, destination/type/entry details and applicant roster; passport credentials, document uploads and authority submission/issuance remain out of scope.
 - [ ] Add safe amendment, cancellation and refund workflows.
 - [ ] Add booking references, duplicate protection and concurrency-safe transitions.
 
@@ -63,4 +64,4 @@ The target product workflow is documented in [TRAVEL_ERP_BLUEPRINT.md](./TRAVEL_
 
 ## Current product status
 
-The current release is a working foundation with real customer, supplier, reservation and finance workflows. It is not yet a complete RMS-class travel ERP. The booking-file workspace now has a read-only financial view and initial create forms for hotel/general service lines and flights; dedicated visa and Umrah/Hajj create screens are still outstanding. Only features verified with persistence, permission checks and tests should be treated as complete. Use fictional data until the remaining security and operational controls are complete.
+The current release is a working foundation with real customer, supplier, reservation and finance workflows. It is not yet a complete RMS-class travel ERP. The booking-file workspace now has a read-only financial view and initial create forms for hotel/general service lines, flights and draft visa applications; Umrah/Hajj package create forms and protected-document/authority workflows are still outstanding. Only features verified with persistence, permission checks and tests should be treated as complete. Use fictional data until the remaining security and operational controls are complete.

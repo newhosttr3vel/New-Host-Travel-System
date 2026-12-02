@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Plus, Save, Trash2, X } from "lucide-react";
 import type { Locale } from "@/lib/messages";
 import { fetchAllPages } from "@/lib/paginated-fetch";
-import { flightDateTimeToIso, hotelNightDates } from "@/lib/booking-file-form";
+import { buildVisaDetailsPayload, flightDateTimeToIso, hotelNightDates, type VisaEntryType } from "@/lib/booking-file-form";
 
 type CustomerOption = {
   id: string;
@@ -14,12 +14,13 @@ type CustomerOption = {
 };
 type SupplierOption = { id: string; name: string; category: string };
 type HotelOption = { id: string; name: string; city: string | null; country: string | null };
-type ServiceType = "HOTEL" | "FLIGHT" | "TRANSPORT" | "TOUR" | "OTHER";
+type ServiceType = "HOTEL" | "FLIGHT" | "VISA" | "TRANSPORT" | "TOUR" | "OTHER";
 type CabinClass = "ECONOMY" | "PREMIUM_ECONOMY" | "BUSINESS" | "FIRST";
 type PassengerType = "ADULT" | "CHILD" | "INFANT";
 type TicketStatus = "PENDING" | "ISSUED" | "VOIDED";
 type FlightSegmentDraft = { key: string; carrierCode: string; flightNumber: string; originCode: string; destinationCode: string; departureAt: string; departureUtcOffset: string; arrivalAt: string; arrivalUtcOffset: string; cabinClass: CabinClass; baggageAllowance: string };
 type FlightPassengerDraft = { key: string; fullName: string; passengerType: PassengerType; nationality: string; ticketNumber: string; ticketStatus: TicketStatus };
+type VisaApplicantDraft = { key: string; fullName: string; nationality: string; dateOfBirth: string };
 type MealPlan = "RO" | "BB" | "HB" | "FB" | "AI" | "UAI" | "OTHER";
 
 type ServiceDraft = {
@@ -48,6 +49,12 @@ type ServiceDraft = {
   flightTicketingDeadlineUtcOffset: string;
   flightSegments: FlightSegmentDraft[];
   flightPassengers: FlightPassengerDraft[];
+  visaDestinationCountryCode: string;
+  visaType: string;
+  visaEntryType: VisaEntryType;
+  visaApplicationReference: string;
+  visaStayDurationDays: string;
+  visaApplicants: VisaApplicantDraft[];
 };
 
 function emptyFlightSegment(key: string): FlightSegmentDraft {
@@ -77,6 +84,10 @@ function emptyFlightPassenger(key: string): FlightPassengerDraft {
   };
 }
 
+function emptyVisaApplicant(key: string): VisaApplicantDraft {
+  return { key, fullName: "", nationality: "", dateOfBirth: "" };
+}
+
 function emptyService(key: string): ServiceDraft {
   return {
     key,
@@ -103,13 +114,20 @@ function emptyService(key: string): ServiceDraft {
     flightTicketingDeadline: "",
     flightTicketingDeadlineUtcOffset: "+02:00",
     flightSegments: [emptyFlightSegment("segment-" + key)],
-    flightPassengers: [emptyFlightPassenger("passenger-" + key)]
+    flightPassengers: [emptyFlightPassenger("passenger-" + key)],
+    visaDestinationCountryCode: "SA",
+    visaType: "UMRAH",
+    visaEntryType: "SINGLE",
+    visaApplicationReference: "",
+    visaStayDurationDays: "30",
+    visaApplicants: [emptyVisaApplicant("visa-applicant-" + key)]
   };
 }
 
 const serviceLabels: Record<ServiceType, { ar: string; en: string }> = {
   HOTEL: { ar: "فندق", en: "Hotel" },
   FLIGHT: { ar: "طيران", en: "Flight" },
+  VISA: { ar: "تأشيرة", en: "Visa" },
   TRANSPORT: { ar: "نقل ومواصلات", en: "Transport" },
   TOUR: { ar: "رحلة سياحية", en: "Tour" },
   OTHER: { ar: "خدمة أخرى", en: "Other service" }
@@ -122,6 +140,7 @@ function errorMessage(code: string, ar: boolean): string {
     HOTEL_NOT_FOUND: ["الفندق المحدد غير موجود أو غير نشط.", "The selected hotel was not found or is inactive."],
     HOTEL_SUPPLIER_REQUIRED: ["اختر موردًا مصنفًا كمورد فنادق.", "Choose a supplier categorized as a hotel provider."],
     AIRLINE_SUPPLIER_REQUIRED: ["اختر شركة طيران من دليل الموردين.", "Choose an airline supplier from the supplier directory."],
+    VISA_PROVIDER_REQUIRED: ["اختر مقدم خدمات تأشيرات من دليل الموردين.", "Choose a visa provider from the supplier directory."],
     CORPORATE_CLIENT_REQUIRED: ["خدمات الفندق والطيران تتطلب عميل شركة B2B.", "Hotel and flight services require a corporate B2B customer."],
     BRANCH_NOT_FOUND: ["لا يوجد فرع نشط متاح لإنشاء الملف.", "No active branch is available for this booking file."],
     BRANCH_NOT_ASSIGNED: ["ليس لديك صلاحية إنشاء ملف في هذا الفرع.", "You are not assigned to the selected branch."],
@@ -258,6 +277,30 @@ export function BookingFileCreateForm({
     ));
   }
 
+  function updateVisaApplicant(serviceKey: string, applicantKey: string, patch: Partial<VisaApplicantDraft>) {
+    idempotencyKey.current = null;
+    setServices((current) => current.map((service) => service.key === serviceKey
+      ? { ...service, visaApplicants: service.visaApplicants.map((applicant) => applicant.key === applicantKey ? { ...applicant, ...patch } : applicant) }
+      : service
+    ));
+  }
+
+  function addVisaApplicant(serviceKey: string) {
+    idempotencyKey.current = null;
+    setServices((current) => current.map((service) => service.key === serviceKey && service.visaApplicants.length < 20
+      ? { ...service, visaApplicants: [...service.visaApplicants, emptyVisaApplicant("visa-applicant-" + Date.now() + "-" + service.visaApplicants.length)] }
+      : service
+    ));
+  }
+
+  function removeVisaApplicant(serviceKey: string, applicantKey: string) {
+    idempotencyKey.current = null;
+    setServices((current) => current.map((service) => service.key === serviceKey && service.visaApplicants.length > 1
+      ? { ...service, visaApplicants: service.visaApplicants.filter((applicant) => applicant.key !== applicantKey) }
+      : service
+    ));
+  }
+
   function addService() {
     if (services.length >= 20) return;
     idempotencyKey.current = null;
@@ -327,6 +370,17 @@ export function BookingFileCreateForm({
           return;
         }
       }
+      if (service.serviceType === "VISA" && (!service.supplierId || !buildVisaDetailsPayload({
+        destinationCountryCode: service.visaDestinationCountryCode,
+        visaType: service.visaType,
+        entryType: service.visaEntryType,
+        applicationReference: service.visaApplicationReference,
+        stayDurationDays: service.visaStayDurationDays,
+        applicants: service.visaApplicants
+      }))) {
+        setError(ar ? "أكمل مقدم التأشيرات وبيانات الدولة ونوع التأشيرة واسم متقدم واحد على الأقل، وراجع الجنسية وتاريخ الميلاد ومدة الإقامة." : "Complete the visa provider, destination, visa type and at least one applicant; check nationality, date of birth and stay duration.");
+        return;
+      }
       if (service.serviceType === "HOTEL") {
         if (!service.supplierId || !service.hotelId || !service.guestName.trim() || !service.startDate || !service.endDate) {
           setError(ar ? "أكمل مورد الفندق والفندق واسم النزيل وتاريخي الوصول والمغادرة." : "Complete the hotel supplier, hotel, guest name, check-in and check-out dates.");
@@ -385,6 +439,18 @@ export function BookingFileCreateForm({
             }))
           }
         };
+      }
+
+      if (service.serviceType === "VISA") {
+        const visaDetails = buildVisaDetailsPayload({
+          destinationCountryCode: service.visaDestinationCountryCode,
+          visaType: service.visaType,
+          entryType: service.visaEntryType,
+          applicationReference: service.visaApplicationReference,
+          stayDurationDays: service.visaStayDurationDays,
+          applicants: service.visaApplicants
+        });
+        return visaDetails ? { ...common, visaDetails } : common;
       }
 
       if (service.serviceType !== "HOTEL") return common;
@@ -497,7 +563,9 @@ export function BookingFileCreateForm({
             ? suppliers.filter((supplier) => supplier.category === "HOTEL")
             : service.serviceType === "FLIGHT"
               ? suppliers.filter((supplier) => supplier.category === "AIRLINE")
-              : service.serviceType === "TRANSPORT"
+              : service.serviceType === "VISA"
+                ? suppliers.filter((supplier) => supplier.category === "VISA_PROVIDER")
+                : service.serviceType === "TRANSPORT"
               ? suppliers.filter((supplier) => supplier.category === "TRANSPORT")
               : service.serviceType === "TOUR"
                 ? suppliers.filter((supplier) => supplier.category === "TOUR_OPERATOR")
@@ -516,15 +584,15 @@ export function BookingFileCreateForm({
                 <label style={fieldStyle}>
                   <span style={labelStyle}>{ar ? "نوع الخدمة" : "Service type"}</span>
                   <select className="input" value={service.serviceType} onChange={(event) => updateService(service.key, { serviceType: event.target.value as ServiceType, supplierId: "" })} disabled={pending}>
-                    {(["HOTEL", "FLIGHT", "TRANSPORT", "TOUR", "OTHER"] as ServiceType[]).map((type) => <option key={type} value={type}>{serviceLabels[type][ar ? "ar" : "en"]}</option>)}
+                    {(["HOTEL", "FLIGHT", "VISA", "TRANSPORT", "TOUR", "OTHER"] as ServiceType[]).map((type) => <option key={type} value={type}>{serviceLabels[type][ar ? "ar" : "en"]}</option>)}
                   </select>
                 </label>
                 <label style={fieldStyle}>
                   <span style={labelStyle}>{ar ? "المورد" : "Supplier"}</span>
-                  <select className="input" value={service.supplierId} onChange={(event) => updateService(service.key, { supplierId: event.target.value })} disabled={optionsLoading || pending} required={service.serviceType === "HOTEL" || service.serviceType === "FLIGHT"}>
+                  <select className="input" value={service.supplierId} onChange={(event) => updateService(service.key, { supplierId: event.target.value })} disabled={optionsLoading || pending} required={service.serviceType === "HOTEL" || service.serviceType === "FLIGHT" || service.serviceType === "VISA"}>
                     <option value="">{ar
-                      ? (service.serviceType === "HOTEL" ? "اختر مورد الفندق" : service.serviceType === "FLIGHT" ? "اختر شركة الطيران" : "بدون مورد")
-                      : (service.serviceType === "HOTEL" ? "Select hotel supplier" : service.serviceType === "FLIGHT" ? "Select airline supplier" : "No supplier")}</option>
+                      ? (service.serviceType === "HOTEL" ? "اختر مورد الفندق" : service.serviceType === "FLIGHT" ? "اختر شركة الطيران" : service.serviceType === "VISA" ? "اختر مقدم التأشيرات" : "بدون مورد")
+                      : (service.serviceType === "HOTEL" ? "Select hotel supplier" : service.serviceType === "FLIGHT" ? "Select airline supplier" : service.serviceType === "VISA" ? "Select visa provider" : "No supplier")}</option>
                     {supplierOptions.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
                   </select>
                 </label>
@@ -752,6 +820,83 @@ export function BookingFileCreateForm({
                     ) : null}
                   </div>
                 </div>
+              ) : service.serviceType === "VISA" ? (
+                <div style={{ borderTop: "1px solid var(--line)", paddingTop: 13, display: "grid", gap: 14 }}>
+                  <h4 style={{ margin: 0, fontSize: 14 }}>{ar ? "بيانات طلب التأشيرة" : "Visa application details"}</h4>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12 }}>
+                    <label style={fieldStyle}>
+                      <span style={labelStyle}>{ar ? "دولة الوجهة (رمز ISO)" : "Destination country (ISO code)"}</span>
+                      <input className="input" value={service.visaDestinationCountryCode} onChange={(event) => updateService(service.key, { visaDestinationCountryCode: event.target.value.toUpperCase() })} maxLength={2} pattern="[A-Za-z]{2}" required disabled={pending} />
+                    </label>
+                    <label style={fieldStyle}>
+                      <span style={labelStyle}>{ar ? "نوع التأشيرة" : "Visa type"}</span>
+                      <input className="input" value={service.visaType} onChange={(event) => updateService(service.key, { visaType: event.target.value.toUpperCase() })} minLength={2} maxLength={80} required disabled={pending} placeholder={ar ? "مثال: UMRAH أو TOURISM" : "e.g. UMRAH or TOURISM"} />
+                    </label>
+                    <label style={fieldStyle}>
+                      <span style={labelStyle}>{ar ? "عدد مرات الدخول" : "Entry type"}</span>
+                      <select className="input" value={service.visaEntryType} onChange={(event) => updateService(service.key, { visaEntryType: event.target.value as VisaEntryType })} disabled={pending}>
+                        <option value="SINGLE">{ar ? "دخول واحد" : "Single entry"}</option>
+                        <option value="DOUBLE">{ar ? "دخول مرتين" : "Double entry"}</option>
+                        <option value="MULTIPLE">{ar ? "متعدد الدخول" : "Multiple entry"}</option>
+                      </select>
+                    </label>
+                    <label style={fieldStyle}>
+                      <span style={labelStyle}>{ar ? "مدة الإقامة بالأيام (اختياري)" : "Stay duration in days (optional)"}</span>
+                      <input className="input" type="number" inputMode="numeric" min={1} max={365} step={1} value={service.visaStayDurationDays} onChange={(event) => updateService(service.key, { visaStayDurationDays: event.target.value })} disabled={pending} />
+                    </label>
+                    <label style={fieldStyle}>
+                      <span style={labelStyle}>{ar ? "مرجع الطلب (اختياري)" : "Application reference (optional)"}</span>
+                      <input className="input" value={service.visaApplicationReference} onChange={(event) => updateService(service.key, { visaApplicationReference: event.target.value })} maxLength={80} disabled={pending} />
+                    </label>
+                  </div>
+
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                    <h5 style={{ margin: 0, fontSize: 13 }}>{ar ? "المتقدمون للتأشيرة" : "Visa applicants"}</h5>
+                    <button className="small-btn" type="button" onClick={() => addVisaApplicant(service.key)} disabled={pending || service.visaApplicants.length >= 20}>
+                      <Plus size={14} />{ar ? "إضافة متقدم" : "Add applicant"}
+                    </button>
+                  </div>
+                  {service.visaApplicants.map((applicant, applicantIndex) => (
+                    <article key={applicant.key} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 12, display: "grid", gap: 10 }}>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                        <strong style={{ fontSize: 13 }}>{ar ? "المتقدم " + (applicantIndex + 1) : "Applicant " + (applicantIndex + 1)}</strong>
+                        <button className="small-btn" type="button" onClick={() => removeVisaApplicant(service.key, applicant.key)} disabled={pending || service.visaApplicants.length <= 1}>
+                          <Trash2 size={13} />{ar ? "حذف" : "Remove"}
+                        </button>
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10 }}>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "الاسم الكامل كما في المستند" : "Full name as shown on document"}</span>
+                          <input className="input" value={applicant.fullName} onChange={(event) => updateVisaApplicant(service.key, applicant.key, { fullName: event.target.value })} minLength={2} maxLength={160} required disabled={pending} />
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "الجنسية (رمز ISO)" : "Nationality (ISO code)"}</span>
+                          <input className="input" value={applicant.nationality} onChange={(event) => updateVisaApplicant(service.key, applicant.key, { nationality: event.target.value.toUpperCase() })} maxLength={2} pattern="[A-Za-z]{2}" disabled={pending} />
+                        </label>
+                        <label style={fieldStyle}>
+                          <span style={labelStyle}>{ar ? "تاريخ الميلاد (اختياري)" : "Date of birth (optional)"}</span>
+                          <input className="input" type="date" value={applicant.dateOfBirth} onChange={(event) => updateVisaApplicant(service.key, applicant.key, { dateOfBirth: event.target.value })} disabled={pending} />
+                        </label>
+                      </div>
+                    </article>
+                  ))}
+
+                  <p className="customer-secondary" style={{ margin: 0 }}>
+                    {ar ? "يُحفظ الطلب في حالة مسودة. لا تدخل أرقام جوازات السفر أو ترفع صور المستندات هنا؛ ستُدار لاحقًا من خلال مساحة مستندات محمية بصلاحيات مستقلة." : "The application is saved as a draft. Do not enter passport numbers or upload identity scans here; those belong in a separately permission-protected document workspace."}
+                  </p>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))", gap: 12 }}>
+                    <label style={fieldStyle}>
+                      <span style={labelStyle}>{ar ? "سعر البيع" : "Sale amount"}</span>
+                      <input className="input" inputMode="decimal" value={service.saleAmount} onChange={(event) => updateService(service.key, { saleAmount: event.target.value })} required disabled={pending} />
+                    </label>
+                    {canReadCosts ? (
+                      <label style={fieldStyle}>
+                        <span style={labelStyle}>{ar ? "تكلفة مقدم التأشيرة" : "Visa provider cost"}</span>
+                        <input className="input" inputMode="decimal" value={service.costAmount} onChange={(event) => updateService(service.key, { costAmount: event.target.value })} required disabled={pending} />
+                      </label>
+                    ) : null}
+                  </div>
+                </div>
               ) : (
                 <div style={{ borderTop: "1px solid var(--line)", paddingTop: 13, display: "grid", gap: 12 }}>
                   <h4 style={{ margin: 0, fontSize: 14 }}>{ar ? "بيانات الخدمة والتسعير" : "Service and pricing details"}</h4>
@@ -787,8 +932,8 @@ export function BookingFileCreateForm({
 
         <p className="customer-secondary" style={{ margin: 0 }}>
           {ar
-            ? "يدعم هذا النموذج الفنادق والطيران والنقل والرحلات السياحية والخدمات الأخرى. إدخال التأشيرات وبرامج العمرة والحج سيضاف بعد استكمال اختبار مساراتها المتخصصة."
-            : "This form supports hotels, flights, transport, tours and other services. Dedicated visa, Umrah and Hajj entry forms remain pending specialized workflow validation."}
+            ? "يدعم هذا النموذج الفنادق والطيران والتأشيرات والنقل والرحلات السياحية والخدمات الأخرى. يبدأ طلب التأشيرة كمسودة ولا يشمل تقديمه للجهات أو إصدارها. برامج العمرة والحج ستضاف في مرحلة مستقلة."
+            : "This form supports hotels, flights, visas, transport, tours and other services. Visa applications start as drafts and are not submitted to authorities or issued here. Umrah and Hajj package forms remain a separate next phase."}
         </p>
 
         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap", borderTop: "1px solid var(--line)", paddingTop: 14 }}>

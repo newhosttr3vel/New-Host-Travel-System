@@ -54,3 +54,93 @@ export function flightDateTimeToIso(value: string, utcOffset: string): string | 
   const date = new Date(value + utcOffset);
   return Number.isFinite(date.getTime()) ? date.toISOString() : null;
 }
+
+
+export type VisaEntryType = "SINGLE" | "DOUBLE" | "MULTIPLE";
+
+export type VisaApplicantDraftInput = {
+  fullName: string;
+  nationality: string;
+  dateOfBirth: string;
+};
+
+export type VisaDetailsDraftInput = {
+  destinationCountryCode: string;
+  visaType: string;
+  entryType: VisaEntryType;
+  applicationReference: string;
+  stayDurationDays: string;
+  applicants: VisaApplicantDraftInput[];
+};
+
+export type VisaDetailsPayload = {
+  destinationCountryCode: string;
+  visaType: string;
+  entryType: VisaEntryType;
+  applicationReference?: string;
+  stayDurationDays?: number;
+  applicants: Array<{
+    fullName: string;
+    nationality?: string;
+    dateOfBirth?: string;
+  }>;
+};
+
+function isValidVisaDateOnly(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + "T00:00:00.000Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * Builds the least-privilege visa create payload. Passport numbers and document
+ * credentials intentionally do not belong in this booking-file capture form.
+ */
+export function buildVisaDetailsPayload(input: VisaDetailsDraftInput): VisaDetailsPayload | null {
+  const destinationCountryCode = input.destinationCountryCode.trim().toUpperCase();
+  const visaType = input.visaType.trim().toUpperCase();
+  const applicationReference = input.applicationReference.trim();
+  const durationText = input.stayDurationDays.trim();
+  const stayDurationDays = durationText ? Number(durationText) : undefined;
+
+  if (
+    !/^[A-Z]{2}$/.test(destinationCountryCode) ||
+    visaType.length < 2 ||
+    visaType.length > 80 ||
+    applicationReference.length > 80 ||
+    (stayDurationDays !== undefined && (!Number.isInteger(stayDurationDays) || stayDurationDays < 1 || stayDurationDays > 365)) ||
+    input.applicants.length < 1 ||
+    input.applicants.length > 20
+  ) {
+    return null;
+  }
+
+  const applicants: VisaDetailsPayload["applicants"] = [];
+  for (const applicant of input.applicants) {
+    const fullName = applicant.fullName.trim();
+    const nationality = applicant.nationality.trim().toUpperCase();
+    const dateOfBirth = applicant.dateOfBirth.trim();
+    if (
+      fullName.length < 2 ||
+      fullName.length > 160 ||
+      (nationality.length > 0 && !/^[A-Z]{2}$/.test(nationality)) ||
+      (dateOfBirth.length > 0 && !isValidVisaDateOnly(dateOfBirth))
+    ) {
+      return null;
+    }
+    applicants.push({
+      fullName,
+      ...(nationality ? { nationality } : {}),
+      ...(dateOfBirth ? { dateOfBirth } : {})
+    });
+  }
+
+  return {
+    destinationCountryCode,
+    visaType,
+    entryType: input.entryType,
+    ...(applicationReference ? { applicationReference } : {}),
+    ...(stayDurationDays !== undefined ? { stayDurationDays } : {}),
+    applicants
+  };
+}
