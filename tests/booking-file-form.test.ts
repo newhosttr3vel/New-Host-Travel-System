@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildVisaDetailsPayload, flightDateTimeToIso, hotelNightDates } from "../src/lib/booking-file-form";
+import { buildPilgrimagePackagePayload, buildVisaDetailsPayload, flightDateTimeToIso, hotelNightDates } from "../src/lib/booking-file-form";
 
 test("hotel night dates include check-in and exclude check-out", () => {
   assert.deepEqual(
@@ -87,4 +87,59 @@ test("visa payload rejects invalid country codes, applicant data and stay durati
   assert.equal(buildVisaDetailsPayload({ ...base, applicants: [{ fullName: "A", nationality: "EG", dateOfBirth: "" }] }), null);
   assert.equal(buildVisaDetailsPayload({ ...base, applicants: [{ fullName: "SAMPLE PILGRIM", nationality: "EGY", dateOfBirth: "" }] }), null);
   assert.equal(buildVisaDetailsPayload({ ...base, applicants: [{ fullName: "SAMPLE PILGRIM", nationality: "EG", dateOfBirth: "2026-02-30" }] }), null);
+});
+
+
+test("pilgrimage package payload normalizes package and traveller data", () => {
+  const payload = buildPilgrimagePackagePayload({
+    packageName: "  Ramadan Umrah  ",
+    departureCity: " Cairo ",
+    departureDate: "2027-03-01",
+    returnDate: "2027-03-15",
+    groupReference: " GROUP-01 ",
+    accommodationLevel: "FIVE_STAR",
+    mealPlan: "FULL_BOARD",
+    transportIncluded: true,
+    includedServices: ["  Makkah hotel ", "Madinah transfer"],
+    travellers: [
+      { fullName: "  SAMPLE PILGRIM ", travellerType: "ADULT", nationality: "eg" },
+      { fullName: "CHILD PILGRIM", travellerType: "CHILD", nationality: "" }
+    ]
+  });
+  assert.deepEqual(payload, {
+    packageName: "Ramadan Umrah",
+    departureCity: "Cairo",
+    departureDate: "2027-03-01",
+    returnDate: "2027-03-15",
+    groupReference: "GROUP-01",
+    accommodationLevel: "FIVE_STAR",
+    mealPlan: "FULL_BOARD",
+    transportIncluded: true,
+    includedServices: ["Makkah hotel", "Madinah transfer"],
+    travellers: [
+      { fullName: "SAMPLE PILGRIM", travellerType: "ADULT", nationality: "EG" },
+      { fullName: "CHILD PILGRIM", travellerType: "CHILD" }
+    ]
+  });
+});
+
+test("pilgrimage package payload rejects invalid dates, names, nationalities and bounds", () => {
+  const base = {
+    packageName: "Umrah Package",
+    departureCity: "Cairo",
+    departureDate: "2027-03-01",
+    returnDate: "2027-03-15",
+    groupReference: "",
+    accommodationLevel: "FOUR_STAR" as const,
+    mealPlan: "BREAKFAST" as const,
+    transportIncluded: false,
+    includedServices: [],
+    travellers: [{ fullName: "SAMPLE PILGRIM", travellerType: "ADULT" as const, nationality: "EG" }]
+  };
+  assert.equal(buildPilgrimagePackagePayload({ ...base, returnDate: "2027-02-28" }), null);
+  assert.equal(buildPilgrimagePackagePayload({ ...base, departureDate: "2027-02-30" }), null);
+  assert.equal(buildPilgrimagePackagePayload({ ...base, travellers: [] }), null);
+  assert.equal(buildPilgrimagePackagePayload({ ...base, travellers: [{ fullName: "A", travellerType: "ADULT", nationality: "EG" }] }), null);
+  assert.equal(buildPilgrimagePackagePayload({ ...base, travellers: [{ fullName: "SAMPLE PILGRIM", travellerType: "ADULT", nationality: "EGY" }] }), null);
+  assert.equal(buildPilgrimagePackagePayload({ ...base, includedServices: ["x"] }), null);
 });
