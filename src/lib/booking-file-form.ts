@@ -144,3 +144,93 @@ export function buildVisaDetailsPayload(input: VisaDetailsDraftInput): VisaDetai
     applicants
   };
 }
+
+
+export type PilgrimageTravellerDraftInput = {
+  fullName: string;
+  travellerType: "ADULT" | "CHILD" | "INFANT";
+  nationality: string;
+};
+
+export type PilgrimagePackageDraftInput = {
+  packageName: string;
+  departureCity: string;
+  departureDate: string;
+  returnDate: string;
+  groupReference: string;
+  accommodationLevel: "THREE_STAR" | "FOUR_STAR" | "FIVE_STAR" | "LUXURY" | "OTHER";
+  mealPlan: "ROOM_ONLY" | "BREAKFAST" | "HALF_BOARD" | "FULL_BOARD";
+  transportIncluded: boolean;
+  includedServices: string[];
+  travellers: PilgrimageTravellerDraftInput[];
+};
+
+export type PilgrimagePackagePayload = {
+  packageName: string;
+  departureCity: string;
+  departureDate: string;
+  returnDate: string;
+  groupReference?: string;
+  accommodationLevel: PilgrimagePackageDraftInput["accommodationLevel"];
+  mealPlan: PilgrimagePackageDraftInput["mealPlan"];
+  transportIncluded: boolean;
+  includedServices: string[];
+  travellers: Array<{
+    fullName: string;
+    travellerType: PilgrimageTravellerDraftInput["travellerType"];
+    nationality?: string;
+  }>;
+};
+
+function isValidPilgrimageDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + "T00:00:00.000Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+/** Builds a normalized, bounded Umrah/Hajj package payload for the existing API contract. */
+export function buildPilgrimagePackagePayload(input: PilgrimagePackageDraftInput): PilgrimagePackagePayload | null {
+  const packageName = input.packageName.trim();
+  const departureCity = input.departureCity.trim();
+  const departureDate = input.departureDate.trim();
+  const returnDate = input.returnDate.trim();
+  const groupReference = input.groupReference.trim();
+  if (
+    packageName.length < 2 || packageName.length > 160 ||
+    departureCity.length < 2 || departureCity.length > 100 ||
+    !isValidPilgrimageDate(departureDate) ||
+    !isValidPilgrimageDate(returnDate) ||
+    returnDate <= departureDate ||
+    groupReference.length > 80 ||
+    input.includedServices.length > 20 ||
+    input.travellers.length < 1 || input.travellers.length > 50
+  ) return null;
+
+  const includedServices = input.includedServices.map((item) => item.trim());
+  if (includedServices.some((item) => item.length < 2 || item.length > 80)) return null;
+
+  const travellers: PilgrimagePackagePayload["travellers"] = [];
+  for (const traveller of input.travellers) {
+    const fullName = traveller.fullName.trim();
+    const nationality = traveller.nationality.trim().toUpperCase();
+    if (fullName.length < 2 || fullName.length > 160 || (nationality && !/^[A-Z]{2}$/.test(nationality))) return null;
+    travellers.push({
+      fullName,
+      travellerType: traveller.travellerType,
+      ...(nationality ? { nationality } : {})
+    });
+  }
+
+  return {
+    packageName,
+    departureCity,
+    departureDate,
+    returnDate,
+    ...(groupReference ? { groupReference } : {}),
+    accommodationLevel: input.accommodationLevel,
+    mealPlan: input.mealPlan,
+    transportIncluded: input.transportIncluded,
+    includedServices,
+    travellers
+  };
+}
